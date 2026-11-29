@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "notice": "V2Ray Server အသစ် (၃) ခု Update လုပ်ပြီးပါပြီ",
+  "servers": [
+    {
+      "country": "Thailand 🇹🇭",
+      "name": "TH Server 01",
+      "network": "Dtac / True Package",
+      "config": "paovpn://v1:kjEQazLOjU6--qnAvdcALsiov2857nGFjceGeCstHYRZvvRq1GvlCyCCP6_jQ_Bt8dy3xzXnVSo_ZKQQBfTcbla3YM4dyYz1jZuf-QRZUAbMMxmcUGiE6CK885RcXkXJQ6sYZDvkhJdyp3BCur-eJeogyM2aOqmRS7AO-FElXSTPbDJ_j2GCLATNvyRj7JoBC4W3RcPYMBjMEYduEJWW8oq11hfN5564YoRyl8nwfPQz7ML0aQEB0L2U6Kr3cAqg0fL0O2W1m5UyM8RyXUkbeCDT7s4-gkZdnHWG0ixWPqOxxPe2CghdL78hpIih8g8-n2TwG4fIxknSYFc6ox4TbDVAyF5r9nteMAWkKyoOMP0vYOfRVzVQIb0k0_hC02jwk0RFgAjKhJEgRQ8l2J0j-eq3RFy5kDe1pf9RMTyL-dMNkJHcS-Ifz2MnpaZyWMhiXo5mS_RZOr2HxqWCdiALDRvRaMMHoW1s8fgxf05HKSNYpndN6G6hCib_iS-COAu7GWR4ugA83Ud8ElIK0bk-IhEU97w2AIcAnzxyZuAqd7rTOYark-sW26fK1gxUpM8Z-r-6eOx3-2u6Y3Lwgs3UYLNsYL1rSbNSA5woKBVOP2dlRtOZo5i-Vwc5DvKONL410y5_2IU-JM_8q4PaBXJkvZSnFh4bxC2PwLZLwqZ8NPW8Sw9jZvEePpn1dH_CxuXckTya_V9lqawvArwAoj8jth-xYxjWxbYoOeCg"
+    },
+    {
+      "country": "Singapore 🇸🇬",
+      "name": "SG Server 02",
+      "network": "AIS / True Package",
+      "config": "paovpn://v1:iR2wwVIP1NB-tE-s93iqccZvl547VgtVQusk_cxfvvxa2sNrhbqtKkwEEyB6b4KQI5Um3he6OqbggsYvEBSmpL_vikpIEdQq4Bx9TaHAQ3-EvjYkhsEgB0GhxsjCnxCDo_0KxKkYJE_CavjibN6t3zYAtn5xcklJxQIDQVhYu6dS6ZENo2N6GGzhVJh_59OXw5K-r3R_6KZjzC64eEeIsjH7K0J4Rq5YmrjsIyZMCAVLAz5wU9Lyz_aFWAQ1SJ3y9K9XqnCdRaQj3fskkJLzqtSc0YMouV17j9tpwu_i3ADbvVPOFXSqzzZXWXE82ghnyW0gCxdeJ8oc4hSIGa2zM_9p-L9JkhMrNS7K3og6za2qn_T2NmvD6czUwZiu4clePzRTpPa-ERMekQDox0wiUIVj_4AOHZ3-6iyHY-AEd3b1eGMol0PiQ1Eko0oPcsB_nUbug9eBhfXnoX8IGFAqZLK0B13hTeNUQHLPsD8JQsjfz-Zwq_jYWt69-cF5uznpgZY-gl8JMxg7YSCswbYMqczJjZSNIYY_QYtKiyo2QrhWEMszrDwpMIqk6S7RhdvBWadNxT3UnhZa2572H5DAsdaB8yrpY1_aDSA9TU_NR0hg3ESwY9fav1ANtYnzBA0A4qBFI063qgSMKQRdblt6ApXsE7Ae821VOy-GWX_NDj5Qf0zM9Gp3K1Tdp4r66Dxp1ECABz8RcAVnaOw7bMHDAhCOuFJwv5RuCmo="
+    },
+    {
+      "country": "Thailand 🇹🇭",
+      "name": "TH Server 03",
+      "network": "Port 80 Bypass",
+      "config": "paovpn://v1:wH_Mc5DhzzkvEvc7TWllxXMfXkdzYNVd-pCTdAzkTk4ROPktz0rRwJ2UDjBu7n3F-DEANByfLqvLva5mdikDcgS90GjmNUJLlau5qy9KsWjgTXTzABCHXGDNUP4U4sSjgp4IkAPdjT_Dssb7l_ZUkh_TmJgLatx1ViZ1eKdK7XENTko7AW6TvpAHgZJS0RH56X2I1W2vkpcAFDCJ_UMo_IVuWZxEqc4DPbTOJhxsT76gTNWSbe37miokrtxuEsLD2pAbf-6mjWd3x-HJsVlmFgB3fpwyIwWBUyB-qT_e-3KXDMqG9mPuTr6X_ZIEPn6hWFm8O_1OirBOBqsOfhtAmDq7A3KK-dWc5hmC9XeO6m38iL3d9lR9dmgURRuI1ZW1yDf0lwrmkjojKP2CEy1to_luxKpojdX1F2gRWtPrKJKzVF0eHElk0nD7FA1pjtGN0bMSts37jGlWvqb0XWv5-YnZibxW8Sg2BzL4WrQ4qAnmQtVEo1HBi5S6539rLzp_Bk0sbal-SQvv--jh3m-i29lp9aisPDYmToCJBrgh2Se0SyFBc1K_bs2yuJN7mT2yddRTcAgvAdvtSI006jYhoWefiDPOtXjpFWO-irk2Xw8q0i9JckDG6nhm-_0wN0S9-Vof5O6XEuxewKJ8f3nCQl0WFXCwQnsQiPrk2yDGG9UIymIkXv4w8oe7QnM2-iZk4CwCBfqnDk9SGE4DQT4Z7WpJCuiIowGdBgc94rUxotFqNbtFjiMw"
+    }
+  ]
+}
+
