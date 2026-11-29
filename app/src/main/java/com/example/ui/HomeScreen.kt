@@ -200,14 +200,20 @@ fun HomeScreen(
                         showAppToolsSheet = true
                     },
                     onMessengerClick = {
-                        val tgUrl = uiState.settings.telegramUrl.trim()
-                        if (tgUrl == "https://t.me/" || tgUrl.isBlank()) {
-                            showTelegramDialog = true
+                        val rawUrl = uiState.settings.telegramUrl.trim()
+                        val targetUrl = if (rawUrl.isBlank() || rawUrl == "https://t.me/") {
+                            "https://t.me/HiInternets"
                         } else {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tgUrl)))
-                            }.onFailure {
-                                showTelegramDialog = true
+                            rawUrl
+                        }
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }.onFailure {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("No browser or Telegram app found to open $targetUrl")
                             }
                         }
                     },
@@ -979,7 +985,7 @@ private fun PaoBottomNavBar(
             )
             BottomNavActionItem(
                 icon = Icons.AutoMirrored.Rounded.Send,
-                label = "Messenger",
+                label = "Telegram",
                 accentColor = CyanAccent,
                 onClick = onMessengerClick,
                 modifier = Modifier

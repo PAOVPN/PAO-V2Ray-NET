@@ -101,7 +101,7 @@ data class AppSettings(
     val configVersion: String = "1.0.0",
     val marqueeNotice: String = "PAO V2Ray NET • Ad-Free & Unlimited • Supports VLESS, VMess, Shadowsocks on Ports 80, 8080, 8880 & 443",
     val githubSyncUrl: String = "https://raw.githubusercontent.com/PAOVPN/PAO-V2Ray-NET/main/PAO-V2ray.json",
-    val telegramUrl: String = "https://t.me/",
+    val telegramUrl: String = "https://t.me/HiInternets",
     val allowVlessInsecure: Boolean = true,
     val autoSyncOnLaunch: Boolean = false
 )

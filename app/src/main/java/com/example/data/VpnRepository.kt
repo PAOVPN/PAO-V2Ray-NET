@@ -61,7 +61,8 @@ class VpnRepository(private val context: Context) {
                 ?: "PAO V2Ray NET • Ad-Free & Unlimited • Supports VLESS, VMess, Shadowsocks on Ports 80, 8080, 8880 & 443",
             githubSyncUrl = prefs[Keys.GITHUB_SYNC_URL]?.takeIf { it.isNotBlank() }
                 ?: DEFAULT_GITHUB_SYNC_URL,
-            telegramUrl = prefs[Keys.TELEGRAM_URL] ?: "https://t.me/",
+            telegramUrl = prefs[Keys.TELEGRAM_URL]?.takeIf { it.isNotBlank() && it != "https://t.me/" }
+                ?: "https://t.me/HiInternets",
             allowVlessInsecure = prefs[Keys.ALLOW_VLESS_INSECURE] ?: true,
             autoSyncOnLaunch = prefs[Keys.AUTO_SYNC_ON_LAUNCH] ?: false
         )
