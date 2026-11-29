@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
                     onAddManualServer = viewModel::addManualServer,
                     onAddCustomPayload = viewModel::addCustomPayload,
                     onExportLockedConfig = viewModel::exportLockedConfig,
+                    onExportConfigString = viewModel::exportConfigString,
                     onLockInPlace = viewModel::lockServerInPlace,
                     onSaveSettings = viewModel::saveSettings,
                     onSyncNow = { url -> viewModel.syncFromGitHubUrl(url) },

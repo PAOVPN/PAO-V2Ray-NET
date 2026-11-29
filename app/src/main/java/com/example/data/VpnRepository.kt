@@ -190,11 +190,10 @@ class VpnRepository(private val context: Context) {
 
     private fun parseStructuredJsonUpdate(jsonStr: String, passphrase: String): OnlineUpdatePayload {
         val root = JSONObject(jsonStr)
-        val version = root.optString("version", "").ifBlank {
-            root.optString("Version", "").ifBlank {
-                root.optString("configVersion", "1.0.0")
-            }
-        }
+        val rawVersion = root.opt("version")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+            ?: root.opt("Version")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+            ?: root.optString("configVersion", "1")
+        val version = rawVersion
         val notice = root.optString("notice", "").ifBlank {
             root.optString("Notice", "").ifBlank {
                 root.optString("message", "").ifBlank {
@@ -210,40 +209,48 @@ class VpnRepository(private val context: Context) {
         val serversArr = root.optJSONArray("servers") ?: root.optJSONArray("Servers")
         if (serversArr != null) {
             for (i in 0 until serversArr.length()) {
-                val item = serversArr.get(i)
-                when (item) {
-                    is String -> {
-                        V2RayUriParser.parseSingle(item, passphrase)?.let {
-                            servers.add(it.copy(sourceTag = "GitHub Sync"))
+                runCatching {
+                    val item = serversArr.get(i)
+                    when (item) {
+                        is String -> {
+                            V2RayUriParser.parseSingle(item, passphrase)?.let {
+                                servers.add(it.copy(sourceTag = "GitHub Sync"))
+                            }
                         }
-                    }
-                    is JSONObject -> {
-                        val rawUri = item.optString("uri", "")
-                            .ifBlank { item.optString("config", "") }
-                            .ifBlank { item.optString("link", "") }
-                            .ifBlank { item.optString("url", "") }
-                        if (rawUri.isNotBlank()) {
-                            V2RayUriParser.parseSingle(rawUri, passphrase)?.let { parsed ->
-                                val overrideName = item.optString("name", "")
-                                    .ifBlank { item.optString("Name", "") }
-                                    .ifBlank { parsed.name }
-                                val overrideCountry = item.optString("countryCode", "")
-                                    .ifBlank { item.optString("country", "") }
-                                    .ifBlank { V2RayUriParser.inferCountryCode(overrideName) }
-                                val locked = item.optBoolean("locked", parsed.isLocked)
+                        is JSONObject -> {
+                            val rawUri = item.optString("uri", "")
+                                .ifBlank { item.optString("config", "") }
+                                .ifBlank { item.optString("link", "") }
+                                .ifBlank { item.optString("url", "") }
+                            val countryText = item.optString("country", "")
+                            val networkText = item.optString("network", "")
+                            if (rawUri.isNotBlank()) {
+                                V2RayUriParser.parseSingle(rawUri, passphrase)?.let { parsed ->
+                                    val overrideName = item.optString("name", "")
+                                        .ifBlank { item.optString("Name", "") }
+                                        .ifBlank { parsed.name }
+                                    val overrideCountry = item.optString("countryCode", "").ifBlank {
+                                        V2RayUriParser.inferCountryCode("$countryText $overrideName")
+                                    }
+                                    val locked = item.optBoolean("locked", parsed.isLocked)
+                                    servers.add(
+                                        parsed.copy(
+                                            name = overrideName,
+                                            countryCode = overrideCountry,
+                                            isLocked = locked,
+                                            sourceTag = "GitHub Sync",
+                                            networkLabel = networkText
+                                        )
+                                    )
+                                }
+                            } else {
                                 servers.add(
-                                    parsed.copy(
-                                        name = overrideName,
-                                        countryCode = overrideCountry,
-                                        isLocked = locked,
-                                        sourceTag = "GitHub Sync"
+                                    ConfigCrypto.jsonToServer(item).copy(
+                                        sourceTag = "GitHub Sync",
+                                        networkLabel = networkText
                                     )
                                 )
                             }
-                        } else {
-                            servers.add(
-                                ConfigCrypto.jsonToServer(item).copy(sourceTag = "GitHub Sync")
-                            )
                         }
                     }
                 }
@@ -254,7 +261,9 @@ class VpnRepository(private val context: Context) {
         val packagesArr = root.optJSONArray("packages") ?: root.optJSONArray("Packages")
         if (packagesArr != null) {
             for (i in 0 until packagesArr.length()) {
-                packages.add(jsonToPayload(packagesArr.getJSONObject(i)))
+                runCatching {
+                    packages.add(jsonToPayload(packagesArr.getJSONObject(i)))
+                }
             }
         }
 

@@ -62,7 +62,8 @@ data class ServerProfile(
     val allowInsecure: Boolean = true,
     val isLocked: Boolean = false,
     val lockOptions: LockOptions = LockOptions(),
-    val sourceTag: String = "Manual"
+    val sourceTag: String = "Manual",
+    val networkLabel: String = ""
 )
 
 data class PayloadPackage(

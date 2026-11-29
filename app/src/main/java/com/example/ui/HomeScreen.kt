@@ -2,8 +2,11 @@ package com.example.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -18,12 +21,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,11 +40,15 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +59,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -61,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,10 +100,10 @@ import com.example.model.V2RayProtocol
 import com.example.model.VpnState
 import com.example.ui.components.AppToolsSheet
 import com.example.ui.components.CountryFlagBadge
+import com.example.ui.components.ImportConfigOrFileDialog
 import com.example.ui.components.LogDrawer
-import com.example.ui.components.PayloadSelectorSheet
 import com.example.ui.components.PowerButton3D
-import com.example.ui.components.ServerSelectorSheet
+import com.example.ui.components.ShareExportConfigDialog
 import com.example.ui.components.XrayJsonDialog
 import com.example.ui.theme.BgDeepCarbon
 import com.example.ui.theme.BgObsidian
@@ -104,6 +116,7 @@ import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -125,6 +138,7 @@ fun HomeScreen(
         String, String, Int?, TransportType?, SecurityType?, String, String, String, String
     ) -> Unit,
     onExportLockedConfig: (ServerProfile, String, LockOptions) -> String,
+    onExportConfigString: (ServerProfile, Boolean) -> String,
     onLockInPlace: (ServerProfile, LockOptions) -> Unit,
     onSaveSettings: (String, String, String, String, Boolean, Boolean) -> Unit,
     onSyncNow: (String?) -> Unit,
@@ -133,10 +147,12 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
 
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var showServerSheet by remember { mutableStateOf(false) }
-    var showPayloadSheet by remember { mutableStateOf(false) }
+    var isServerDropdownExpanded by remember { mutableStateOf(false) }
+    var shareTargetServer by remember { mutableStateOf<ServerProfile?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
     var showAppToolsSheet by remember { mutableStateOf(false) }
     var appToolsInitialTab by remember { mutableIntStateOf(0) }
     var isLogExpanded by remember { mutableStateOf(false) }
@@ -144,8 +160,7 @@ fun HomeScreen(
     var showTelegramDialog by remember { mutableStateOf(false) }
 
     if (showAppToolsOnRequest) {
-        appToolsInitialTab = 0
-        showAppToolsSheet = true
+        showImportDialog = true
         onConsumeOpenImportRequest()
     }
 
@@ -306,31 +321,12 @@ fun HomeScreen(
                             containerColor = SurfaceElevated
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Import URI / Locked Config", color = TextPrimary) },
+                                text = { Text("Import Config / File (.pao / Link)", color = TextPrimary) },
                                 onClick = {
                                     showOverflowMenu = false
-                                    appToolsInitialTab = 0
-                                    showAppToolsSheet = true
+                                    showImportDialog = true
                                 },
-                                modifier = Modifier.testTag("menu_import_config")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("AES Config Lock & Export", color = TextPrimary) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    appToolsInitialTab = 2
-                                    showAppToolsSheet = true
-                                },
-                                modifier = Modifier.testTag("menu_aes_lock")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("GitHub Online Sync Settings", color = TextPrimary) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    appToolsInitialTab = 3
-                                    showAppToolsSheet = true
-                                },
-                                modifier = Modifier.testTag("menu_github_sync")
+                                modifier = Modifier.testTag("menu_import_config_file")
                             )
                         }
                     }
@@ -398,22 +394,30 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 4. TWO-STEP DROPDOWNS (Country/Server & Network/Package)
-                ServerSelectorCard(
+                // 4. SINGLE SERVER NODE DROPDOWN BOX + INLINE EXPANDABLE FILE LIST
+                ServerNodeDropdownSection(
+                    servers = uiState.servers,
                     selectedServer = uiState.selectedServer,
-                    onClick = { showServerSheet = true }
+                    isExpanded = isServerDropdownExpanded,
+                    onToggleExpand = { isServerDropdownExpanded = !isServerDropdownExpanded },
+                    onSelectServer = { id ->
+                        onSelectServer(id)
+                        isServerDropdownExpanded = false
+                    },
+                    onShareServer = { server -> shareTargetServer = server },
+                    onCopyServer = { server ->
+                        val configStr = onExportConfigString(server, server.isLocked)
+                        clipboard.setText(AnnotatedString(configStr))
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Copied config for ${server.name}")
+                        }
+                    },
+                    onDeleteServer = onDeleteServer,
+                    onTriggerUpdate = { onSyncNow(null) },
+                    onOpenImport = { showImportDialog = true }
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                PayloadSelectorCard(
-                    selectedPayloadName = uiState.selectedPayload.name,
-                    selectedOperatorTag = uiState.selectedPayload.operatorTag,
-                    selectedSubtitle = uiState.selectedPayload.subtitle,
-                    onClick = { showPayloadSheet = true }
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 // 5. BIG 3D POWER BUTTON
                 PowerButton3D(
@@ -428,34 +432,39 @@ fun HomeScreen(
         }
     }
 
-    if (showServerSheet) {
-        ServerSelectorSheet(
-            servers = uiState.servers,
-            selectedServerId = uiState.selectedServer?.id,
-            onSelectServer = onSelectServer,
-            onDeleteServer = onDeleteServer,
-            onOpenImport = {
-                appToolsInitialTab = 0
-                showAppToolsSheet = true
+    shareTargetServer?.let { serverToShare ->
+        ShareExportConfigDialog(
+            server = serverToShare,
+            onGenerateConfig = onExportConfigString,
+            onCopyConfig = { text ->
+                clipboard.setText(AnnotatedString(text))
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Config copied to clipboard")
+                }
             },
-            onOpenManualAdd = {
-                appToolsInitialTab = 1
-                showAppToolsSheet = true
+            onShareConfig = { text ->
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Share PAO V2Ray Config"))
             },
-            onTriggerSync = {
-                onSyncNow(null)
+            onExportFileComplete = { message ->
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(message)
+                }
             },
-            onDismiss = { showServerSheet = false }
+            onDismiss = { shareTargetServer = null }
         )
     }
 
-    if (showPayloadSheet) {
-        PayloadSelectorSheet(
-            packages = uiState.packages,
-            selectedPayloadId = uiState.selectedPayload.id,
-            onSelectPayload = onSelectPayload,
-            onAddCustomPayload = onAddCustomPayload,
-            onDismiss = { showPayloadSheet = false }
+    if (showImportDialog) {
+        ImportConfigOrFileDialog(
+            onImportRaw = onImportConfigs,
+            onShowMessage = { msg ->
+                coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+            },
+            onDismiss = { showImportDialog = false }
         )
     }
 
@@ -546,6 +555,285 @@ fun HomeScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun ServerNodeDropdownSection(
+    servers: List<ServerProfile>,
+    selectedServer: ServerProfile?,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onSelectServer: (String) -> Unit,
+    onShareServer: (ServerProfile) -> Unit,
+    onCopyServer: (ServerProfile) -> Unit,
+    onDeleteServer: (String) -> Unit,
+    onTriggerUpdate: () -> Unit,
+    onOpenImport: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Single SERVER NODE Box
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceDark)
+                .border(
+                    width = 1.2.dp,
+                    color = if (isExpanded) NeonGreen else BorderSubtle,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .clickable(onClick = onToggleExpand)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("server_dropdown_card"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CountryFlagBadge(
+                countryCode = selectedServer?.countryCode ?: "GL",
+                size = 42.dp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "SERVER NODE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = CyanAccent
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = selectedServer?.name ?: "Tap to Select or Update Servers",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (selectedServer?.isLocked == true) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Protected Config",
+                            tint = CyanAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = if (selectedServer != null) {
+                        if (selectedServer.isLocked) {
+                            buildString {
+                                if (selectedServer.networkLabel.isNotBlank()) {
+                                    append("${selectedServer.networkLabel} • ")
+                                }
+                                append("Protected Config")
+                            }
+                        } else {
+                            val prefix = selectedServer.networkLabel.ifBlank {
+                                "${selectedServer.protocol.label} • ${selectedServer.transport.label}"
+                            }
+                            "$prefix • Port ${selectedServer.port} • ${ConfigCrypto.displayAddress(selectedServer)}"
+                        }
+                    } else {
+                        "${servers.size} server(s) • Tap Update below or Import (.pao / Link)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (isExpanded) "Collapse server list" else "Expand server list",
+                tint = NeonGreen
+            )
+        }
+
+        // Expandable Server File List directly below SERVER NODE box
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SurfaceDark,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
+            ) {
+                if (servers.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "No Server Nodes Loaded",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Sync latest servers via Update or import a .pao file / link.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onOpenImport,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Import .pao / Link")
+                            }
+                            Button(
+                                onClick = onTriggerUpdate,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NeonGreen,
+                                    contentColor = BgDeepCarbon
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Update Now", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 270.dp)
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(servers, key = { it.id }) { server ->
+                            val isSelected = server.id == selectedServer?.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) SurfaceElevated else BgDeepCarbon)
+                                    .border(
+                                        width = if (isSelected) 1.4.dp else 1.dp,
+                                        color = if (isSelected) NeonGreen else BorderSubtle,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onSelectServer(server.id) }
+                                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                    .testTag("server_list_item_${server.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CountryFlagBadge(countryCode = server.countryCode, size = 34.dp)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = server.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isSelected) {
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Selected server",
+                                                tint = NeonGreen,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (server.isLocked) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = "Protected Config",
+                                                tint = CyanAccent,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (server.networkLabel.isNotBlank()) {
+                                                    "${server.networkLabel} • Protected Config"
+                                                } else {
+                                                    "Protected Config"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = CyanAccent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = buildString {
+                                                if (server.networkLabel.isNotBlank()) {
+                                                    append("${server.networkLabel} • ")
+                                                }
+                                                append("${server.protocol.label} :${server.port}")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // Action Icons: Share | Copy | Delete
+                                IconButton(
+                                    onClick = { onShareServer(server) },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("share_server_${server.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = "Share or export config",
+                                        tint = CyanAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCopyServer(server) },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("copy_server_${server.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy config",
+                                        tint = NeonGreen,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteServer(server.id) },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("delete_server_${server.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete server",
+                                        tint = CrimsonRed.copy(alpha = 0.9f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -657,148 +945,6 @@ private fun StatsTelemetryBar(
                     .padding(horizontal = 8.dp, vertical = 5.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun ServerSelectorCard(
-    selectedServer: ServerProfile?,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(SurfaceDark)
-            .border(1.2.dp, BorderSubtle, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("server_dropdown_card"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CountryFlagBadge(
-            countryCode = selectedServer?.countryCode ?: "GL",
-            size = 40.dp
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "SERVER / COUNTRY",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = selectedServer?.name ?: "Select or Import Server",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (selectedServer?.isLocked == true) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = "AES Locked",
-                        tint = CyanAccent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            }
-            Text(
-                text = if (selectedServer != null) {
-                    val addr = ConfigCrypto.displayAddress(selectedServer)
-                    "${selectedServer.protocol.label} • ${selectedServer.transport.label} • Port ${selectedServer.port} • $addr"
-                } else {
-                    "Supports VLESS, VMess, SS • Ports 80, 8080, 8880, 443"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(
-            imageVector = Icons.Rounded.KeyboardArrowDown,
-            contentDescription = "Open server list",
-            tint = NeonGreen
-        )
-    }
-}
-
-@Composable
-private fun PayloadSelectorCard(
-    selectedPayloadName: String,
-    selectedOperatorTag: String,
-    selectedSubtitle: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(SurfaceDark)
-            .border(1.2.dp, BorderSubtle, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("payload_dropdown_card"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(CyanAccent.copy(alpha = 0.14f))
-                .border(1.dp, CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SimCard,
-                contentDescription = "Network payload icon",
-                tint = CyanAccent,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "NETWORK / PAYLOAD",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = selectedOperatorTag,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = NeonGreen,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(NeonGreen.copy(alpha = 0.14f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                )
-            }
-            Text(
-                text = selectedPayloadName,
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = selectedSubtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(
-            imageVector = Icons.Rounded.KeyboardArrowDown,
-            contentDescription = "Open payload list",
-            tint = CyanAccent
-        )
     }
 }
 

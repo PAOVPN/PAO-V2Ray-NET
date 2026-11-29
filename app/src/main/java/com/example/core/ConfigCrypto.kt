@@ -114,6 +114,7 @@ object ConfigCrypto {
         put("allowInsecure", server.allowInsecure)
         put("isLocked", server.isLocked)
         put("sourceTag", server.sourceTag)
+        put("networkLabel", server.networkLabel)
         put("lockOptions", JSONObject().apply {
             put("hideIp", server.lockOptions.hideIp)
             put("hideUuid", server.lockOptions.hideUuid)
@@ -161,7 +162,8 @@ object ConfigCrypto {
             allowInsecure = json.optBoolean("allowInsecure", true),
             isLocked = json.optBoolean("isLocked", false),
             lockOptions = lockOptions,
-            sourceTag = json.optString("sourceTag", "Imported")
+            sourceTag = json.optString("sourceTag", "Imported"),
+            networkLabel = json.optString("networkLabel", "")
         )
     }
 

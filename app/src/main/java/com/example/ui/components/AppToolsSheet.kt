@@ -113,7 +113,6 @@ fun AppToolsSheet(
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     val clipboard = LocalClipboardManager.current
-    var showSchemaDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -134,9 +133,9 @@ fun AppToolsSheet(
             )
             Spacer(modifier = Modifier.height(8.dp))
 
-            val tabs = listOf("Import URI", "Manual Server", "AES Lock", "Sync & Core")
+            val tabs = listOf("Import URI", "Manual Server", "AES Lock", "Core & Link")
             ScrollableTabRow(
-                selectedTabIndex = selectedTab,
+                selectedTabIndex = selectedTab.coerceAtMost(tabs.lastIndex),
                 containerColor = SurfaceDark,
                 contentColor = NeonGreen,
                 edgePadding = 12.dp
@@ -582,11 +581,8 @@ fun AppToolsSheet(
                     }
 
                     3 -> {
-                        // ONLINE SYNC & XRAY CORE SETTINGS
-                        var githubUrl by remember(settings.githubSyncUrl) { mutableStateOf(settings.githubSyncUrl) }
+                        // CORE & TELEGRAM SETTINGS (Sync URL hidden behind the scenes)
                         var telegramUrl by remember(settings.telegramUrl) { mutableStateOf(settings.telegramUrl) }
-                        var marqueeNotice by remember(settings.marqueeNotice) { mutableStateOf(settings.marqueeNotice) }
-                        var configVer by remember(settings.configVersion) { mutableStateOf(settings.configVersion) }
                         var allowInsecure by remember(settings.allowVlessInsecure) { mutableStateOf(settings.allowVlessInsecure) }
                         var autoSync by remember(settings.autoSyncOnLaunch) { mutableStateOf(settings.autoSyncOnLaunch) }
 
@@ -602,67 +598,12 @@ fun AppToolsSheet(
                         )
 
                         OutlinedTextField(
-                            value = githubUrl,
-                            onValueChange = { githubUrl = it },
-                            label = { Text("GitHub Raw JSON / Subscription URL") },
-                            placeholder = { Text("https://raw.githubusercontent.com/user/repo/main/servers.json") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("github_sync_url_input")
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { showSchemaDialog = true },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("JSON Format")
-                            }
-                            Button(
-                                onClick = {
-                                    onSaveSettings(githubUrl, telegramUrl, marqueeNotice, configVer, allowInsecure, autoSync)
-                                    onSyncNow(githubUrl)
-                                    onDismiss()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CyanAccent,
-                                    contentColor = BgDeepCarbon
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("sync_now_settings_button")
-                            ) {
-                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Sync Now", fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        OutlinedTextField(
                             value = telegramUrl,
                             onValueChange = { telegramUrl = it },
                             label = { Text("Telegram Channel URL (Messenger Tab)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = configVer,
-                                onValueChange = { configVer = it },
-                                label = { Text("Config Ver") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = marqueeNotice,
-                                onValueChange = { marqueeNotice = it },
-                                label = { Text("Marquee Banner Text") },
-                                singleLine = true,
-                                modifier = Modifier.weight(2f)
-                            )
-                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -681,13 +622,20 @@ fun AppToolsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Auto-Sync GitHub JSON on Launch", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text("Auto-Sync Servers on Launch", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                             Switch(checked = autoSync, onCheckedChange = { autoSync = it })
                         }
 
                         Button(
                             onClick = {
-                                onSaveSettings(githubUrl, telegramUrl, marqueeNotice, configVer, allowInsecure, autoSync)
+                                onSaveSettings(
+                                    settings.githubSyncUrl,
+                                    telegramUrl,
+                                    settings.marqueeNotice,
+                                    settings.configVersion,
+                                    allowInsecure,
+                                    autoSync
+                                )
                                 onDismiss()
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -704,40 +652,6 @@ fun AppToolsSheet(
                 }
             }
         }
-    }
-
-    if (showSchemaDialog) {
-        AlertDialog(
-            onDismissRequest = { showSchemaDialog = false },
-            containerColor = SurfaceDark,
-            title = { Text("GitHub Raw JSON Schema", color = TextPrimary) },
-            text = {
-                Text(
-                    text = VpnRepository.SAMPLE_GITHUB_JSON_SCHEMA,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NeonGreen,
-                    modifier = Modifier
-                        .background(BgDeepCarbon, RoundedCornerShape(10.dp))
-                        .padding(10.dp)
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(VpnRepository.SAMPLE_GITHUB_JSON_SCHEMA))
-                        showSchemaDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = BgDeepCarbon)
-                ) {
-                    Text("Copy Schema")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSchemaDialog = false }) {
-                    Text("Close", color = TextSecondary)
-                }
-            }
-        )
     }
 }
 

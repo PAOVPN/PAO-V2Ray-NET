@@ -350,6 +350,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return ConfigCrypto.encryptServer(server, passphrase, lockOptions)
     }
 
+    fun exportConfigString(server: ServerProfile, lockWithAes: Boolean): String {
+        return if (lockWithAes || server.isLocked) {
+            ConfigCrypto.encryptServer(server, "", server.lockOptions)
+        } else {
+            V2RayUriParser.exportPlainUri(server)
+        }
+    }
+
     fun lockServerInPlace(server: ServerProfile, lockOptions: LockOptions) {
         viewModelScope.launch {
             val updated = serversFlow.value.map {
@@ -363,9 +371,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncFromGitHubUrl(overrideUrl: String? = null, passphrase: String = "") {
         viewModelScope.launch {
-            val url = (overrideUrl ?: uiState.value.settings.githubSyncUrl)
-                .trim()
-                .ifBlank { VpnRepository.DEFAULT_GITHUB_SYNC_URL }
+            val url = VpnRepository.DEFAULT_GITHUB_SYNC_URL
             isSyncingFlow.value = true
             VpnStateHolder.appendLog(LogLevel.INFO, "Syncing online update from GitHub JSON…", null)
             runCatching {
