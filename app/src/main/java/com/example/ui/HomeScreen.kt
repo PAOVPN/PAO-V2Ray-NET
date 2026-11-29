@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,8 +91,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.ConfigCrypto
-import com.example.core.XrayConfigBuilder
+import com.example.core.SecurityGuard
 import com.example.model.LockOptions
 import com.example.model.SecurityType
 import com.example.model.ServerProfile
@@ -104,7 +104,6 @@ import com.example.ui.components.ImportConfigOrFileDialog
 import com.example.ui.components.LogDrawer
 import com.example.ui.components.PowerButton3D
 import com.example.ui.components.ShareExportConfigDialog
-import com.example.ui.components.XrayJsonDialog
 import com.example.ui.theme.BgDeepCarbon
 import com.example.ui.theme.BgObsidian
 import com.example.ui.theme.BorderSubtle
@@ -125,6 +124,8 @@ fun HomeScreen(
     snackbarHostState: SnackbarHostState,
     showAppToolsOnRequest: Boolean,
     onConsumeOpenImportRequest: () -> Unit,
+    securityAlertSniffers: List<SecurityGuard.SnifferEntry>?,
+    onDismissSecurityAlert: () -> Unit,
     onPowerClick: () -> Unit,
     onSelectServer: (String) -> Unit,
     onDeleteServer: (String) -> Unit,
@@ -142,8 +143,7 @@ fun HomeScreen(
     onLockInPlace: (ServerProfile, LockOptions) -> Unit,
     onSaveSettings: (String, String, String, String, Boolean, Boolean) -> Unit,
     onSyncNow: (String?) -> Unit,
-    onClearLogs: () -> Unit,
-    onGetMaskedXrayJson: () -> String
+    onClearLogs: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -156,7 +156,6 @@ fun HomeScreen(
     var showAppToolsSheet by remember { mutableStateOf(false) }
     var appToolsInitialTab by remember { mutableIntStateOf(0) }
     var isLogExpanded by remember { mutableStateOf(false) }
-    var showXrayJsonDialog by remember { mutableStateOf(false) }
     var showTelegramDialog by remember { mutableStateOf(false) }
 
     if (showAppToolsOnRequest) {
@@ -189,8 +188,7 @@ fun HomeScreen(
                     onCopyLogs = {
                         val all = uiState.logs.joinToString("\n") { "[${it.timestamp}] ${it.message}" }
                         clipboard.setText(AnnotatedString(all))
-                    },
-                    onInspectXrayJson = { showXrayJsonDialog = true }
+                    }
                 )
 
                 PaoBottomNavBar(
@@ -388,14 +386,8 @@ fun HomeScreen(
                     uploadBytes = uiState.stats.uploadBytes,
                     downloadSpeedBps = uiState.stats.downloadSpeedBps,
                     uploadSpeedBps = uiState.stats.uploadSpeedBps,
-                    activeServer = uiState.selectedServer,
-                    effectivePort = uiState.selectedServer?.let {
-                        XrayConfigBuilder.resolveEndpoint(
-                            it,
-                            uiState.selectedPayload,
-                            uiState.settings.allowVlessInsecure
-                        ).port
-                    }
+                    vpnState = uiState.vpnState,
+                    activeServer = uiState.selectedServer
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -497,17 +489,75 @@ fun HomeScreen(
         )
     }
 
-    if (showXrayJsonDialog) {
-        val json = remember(uiState.selectedServer, uiState.selectedPayload, uiState.activeXrayJson) {
-            uiState.activeXrayJson ?: onGetMaskedXrayJson()
-        }
-        XrayJsonDialog(
-            jsonText = json,
-            onCopy = {
-                clipboard.setText(AnnotatedString(json))
-                showXrayJsonDialog = false
+    if (!securityAlertSniffers.isNullOrEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismissSecurityAlert,
+            containerColor = SurfaceDark,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = "Security Alert",
+                    tint = CrimsonRed,
+                    modifier = Modifier.size(34.dp)
+                )
             },
-            onDismiss = { showXrayJsonDialog = false }
+            title = {
+                Text(
+                    text = "Security Alert • Connection Blocked",
+                    color = CrimsonRed,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.testTag("security_alert_title")
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Packet Capture / Sniffer App များ ဖုန်းထဲတွင် တွေ့ရှိရသောကြောင့် Config လုံခြုံရေးအတွက် VPN ချိတ်ဆက်ခွင့်ကို ပိတ်ပင်ထားပါသည်။ ဆက်လက်အသုံးပြုရန် အောက်ပါ App များကို ဖျက်ပေးပါ-",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary
+                    )
+                    securityAlertSniffers.forEach { sniffer ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(BgDeepCarbon)
+                                .border(1.dp, CrimsonRed.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = CrimsonRed,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = sniffer.displayName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = sniffer.packageName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onDismissSecurityAlert,
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed, contentColor = TextPrimary),
+                    modifier = Modifier.testTag("security_alert_ok_button")
+                ) {
+                    Text("OK", fontWeight = FontWeight.Bold)
+                }
+            }
         )
     }
 
@@ -637,10 +687,9 @@ private fun ServerNodeDropdownSection(
                                 append("Protected Config")
                             }
                         } else {
-                            val prefix = selectedServer.networkLabel.ifBlank {
-                                "${selectedServer.protocol.label} • ${selectedServer.transport.label}"
+                            selectedServer.networkLabel.ifBlank {
+                                "${selectedServer.protocol.label} • Encrypted Node"
                             }
-                            "$prefix • Port ${selectedServer.port} • ${ConfigCrypto.displayAddress(selectedServer)}"
                         }
                     } else {
                         "${servers.size} server(s) • Tap Update below or Import (.pao / Link)"
@@ -780,11 +829,8 @@ private fun ServerNodeDropdownSection(
                                         }
                                     } else {
                                         Text(
-                                            text = buildString {
-                                                if (server.networkLabel.isNotBlank()) {
-                                                    append("${server.networkLabel} • ")
-                                                }
-                                                append("${server.protocol.label} :${server.port}")
+                                            text = server.networkLabel.ifBlank {
+                                                "${server.protocol.label} • Encrypted Node"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TextSecondary,
@@ -849,8 +895,8 @@ private fun StatsTelemetryBar(
     uploadBytes: Long,
     downloadSpeedBps: Long,
     uploadSpeedBps: Long,
-    activeServer: ServerProfile?,
-    effectivePort: Int?
+    vpnState: VpnState,
+    activeServer: ServerProfile?
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -934,20 +980,25 @@ private fun StatsTelemetryBar(
                 }
             }
 
-            // Active Port / Protocol chip
-            val badgeText = if (activeServer != null && effectivePort != null) {
-                "${activeServer.protocol.label} :$effectivePort"
-            } else {
-                "READY"
+            // Status / Protocol chip (Privacy-masked: never shows port or IP)
+            val badgeText = when (vpnState) {
+                VpnState.CONNECTED -> "CONNECTED"
+                VpnState.CONNECTING -> "CONNECTING"
+                VpnState.DISCONNECTED -> activeServer?.protocol?.label ?: "READY"
+            }
+            val badgeColor = when (vpnState) {
+                VpnState.CONNECTED -> NeonGreen
+                VpnState.CONNECTING -> CyanAccent
+                VpnState.DISCONNECTED -> CyanAccent
             }
             Text(
                 text = badgeText,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = CyanAccent,
+                color = badgeColor,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(BgDeepCarbon)
-                    .border(1.dp, CyanAccent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .border(1.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 5.dp)
             )
         }

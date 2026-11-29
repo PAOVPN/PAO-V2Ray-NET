@@ -43,7 +43,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -53,6 +54,21 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+    }
+  }
+  val sdkPath = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME")
+  val sdkDir = sdkPath?.let(::file)
+  val hasNdk = sdkDir != null && (
+      sdkDir.resolve("ndk").listFiles()?.isNotEmpty() == true ||
+      sdkDir.resolve("ndk-bundle").exists() ||
+      System.getenv("ANDROID_NDK_HOME") != null
+  )
+  val hasCmake = sdkDir?.resolve("cmake")?.listFiles()?.isNotEmpty() == true
+  if (hasNdk && hasCmake) {
+    externalNativeBuild {
+      cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+      }
     }
   }
   compileOptions {

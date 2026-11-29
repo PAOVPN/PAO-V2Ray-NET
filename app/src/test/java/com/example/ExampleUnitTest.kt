@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.core.ConfigCrypto
+import com.example.core.NativeKeyBridge
 import com.example.core.V2RayUriParser
 import com.example.core.XrayConfigBuilder
 import com.example.model.DefaultPayloads
@@ -84,5 +85,33 @@ class ExampleUnitTest {
         assertEquals("TH", V2RayUriParser.inferCountryCode("TH-Bangkok-80"))
         assertEquals("MM", V2RayUriParser.inferCountryCode("Myanmar Bypass"))
         assertEquals("US", V2RayUriParser.inferCountryCode("USA West 443"))
+    }
+
+    @Test
+    fun `native key bridge reconstructs exact AES master key`() {
+        assertEquals("PAO_V2RAY_NET_AES256_LOCK_KEY_2026", NativeKeyBridge.getMasterKey())
+    }
+
+    @Test
+    fun `sanitizeLog removes server ip port uuid sni host and random ipv4`() {
+        val server = ServerProfile(
+            name = "TH-Vip",
+            countryCode = "TH",
+            protocol = V2RayProtocol.VLESS,
+            address = "vip-node.example.net",
+            port = 8080,
+            uuidOrPassword = "12345678-1234-1234-1234-1234567890ab",
+            host = "sni.dtac.example.com",
+            sni = "cdn.true.example.com"
+        )
+        val raw = "Connecting vip-node.example.net port 8080 host sni.dtac.example.com sni cdn.true.example.com " +
+            "uuid 12345678-1234-1234-1234-1234567890ab fallback 10.20.30.40:443"
+        val cleaned = ConfigCrypto.sanitizeLog(raw, server)
+        assertFalse(cleaned.contains("vip-node.example.net"))
+        assertFalse(cleaned.contains("8080"))
+        assertFalse(cleaned.contains("sni.dtac.example.com"))
+        assertFalse(cleaned.contains("cdn.true.example.com"))
+        assertFalse(cleaned.contains("12345678-1234"))
+        assertFalse(cleaned.contains("10.20.30.40"))
     }
 }

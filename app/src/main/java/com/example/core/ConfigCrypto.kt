@@ -17,7 +17,6 @@ import javax.crypto.spec.SecretKeySpec
 object ConfigCrypto {
 
     private const val PREFIX = "paovpn://v1:"
-    private const val DEFAULT_MASTER_PASS = "PAO_V2RAY_NET_AES256_LOCK_KEY_2026"
     private const val SALT_LEN = 16
     private const val IV_LEN = 12
     private const val TAG_BITS = 128
@@ -30,7 +29,7 @@ object ConfigCrypto {
         passphrase: String = "",
         lockOptions: LockOptions = LockOptions()
     ): String {
-        val secret = passphrase.ifBlank { DEFAULT_MASTER_PASS }
+        val secret = passphrase.ifBlank { NativeKeyBridge.getMasterKey() }
         val payloadJson = serverToJson(server.copy(isLocked = true, lockOptions = lockOptions)).toString()
         val encrypted = encryptBytes(payloadJson.toByteArray(Charsets.UTF_8), secret)
         val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP or Base64.URL_SAFE)
@@ -47,20 +46,20 @@ object ConfigCrypto {
         }
         val b64 = trimmed.substring(PREFIX.length).trim()
         val raw = Base64.decode(b64, Base64.URL_SAFE or Base64.NO_WRAP)
-        val secret = passphrase.ifBlank { DEFAULT_MASTER_PASS }
+        val secret = passphrase.ifBlank { NativeKeyBridge.getMasterKey() }
         val plainBytes = decryptBytes(raw, secret)
         val json = JSONObject(String(plainBytes, Charsets.UTF_8))
         return jsonToServer(json).copy(isLocked = true)
     }
 
     fun encryptLocalStore(plainJson: String): String {
-        val encrypted = encryptBytes(plainJson.toByteArray(Charsets.UTF_8), DEFAULT_MASTER_PASS)
+        val encrypted = encryptBytes(plainJson.toByteArray(Charsets.UTF_8), NativeKeyBridge.getMasterKey())
         return Base64.encodeToString(encrypted, Base64.NO_WRAP)
     }
 
     fun decryptLocalStore(cipherBase64: String): String {
         val raw = Base64.decode(cipherBase64, Base64.NO_WRAP)
-        val plain = decryptBytes(raw, DEFAULT_MASTER_PASS)
+        val plain = decryptBytes(raw, NativeKeyBridge.getMasterKey())
         return String(plain, Charsets.UTF_8)
     }
 
@@ -188,22 +187,25 @@ object ConfigCrypto {
     }
 
     fun sanitizeLog(message: String, server: ServerProfile?): String {
-        if (server == null || !server.isLocked) return message
         var out = message
-        if (server.lockOptions.hideIp && server.address.isNotBlank()) {
-            out = out.replace(server.address, "•••.•••.•••.•••", ignoreCase = true)
-        }
-        if (server.lockOptions.hideUuid && server.uuidOrPassword.isNotBlank()) {
-            out = out.replace(server.uuidOrPassword, "••••••••-LOCKED", ignoreCase = true)
-        }
-        if (server.lockOptions.hideHost) {
+        if (server != null) {
+            if (server.address.isNotBlank()) {
+                out = out.replace(server.address, "•••", ignoreCase = true)
+            }
+            if (server.uuidOrPassword.isNotBlank()) {
+                out = out.replace(server.uuidOrPassword, "•••", ignoreCase = true)
+            }
             if (server.host.isNotBlank()) {
-                out = out.replace(server.host, "•••.locked-host", ignoreCase = true)
+                out = out.replace(server.host, "•••", ignoreCase = true)
             }
             if (server.sni.isNotBlank()) {
-                out = out.replace(server.sni, "•••.locked-sni", ignoreCase = true)
+                out = out.replace(server.sni, "•••", ignoreCase = true)
             }
+            out = out.replace(Regex("\\b${server.port}\\b"), "•••")
         }
+        // Scrub any IPv4 addresses or host:port patterns leaked from exceptions
+        out = out.replace(Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?\\b"), "•••")
+        out = out.replace(Regex("\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b"), "•••")
         return out
     }
 }

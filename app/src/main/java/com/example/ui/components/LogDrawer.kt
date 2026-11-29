@@ -24,17 +24,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,7 +69,6 @@ fun LogDrawer(
     onToggleExpand: (Boolean) -> Unit,
     onClearLogs: () -> Unit,
     onCopyLogs: () -> Unit,
-    onInspectXrayJson: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val drawerHeight by animateDpAsState(
@@ -156,7 +154,7 @@ fun LogDrawer(
                             color = TextSecondary
                         )
                     }
-                    val latest = logs.lastOrNull()?.message ?: "Swipe up or tap to inspect Xray Core logs"
+                    val latest = logs.lastOrNull()?.message ?: "Tap to view connection status"
                     Text(
                         text = latest,
                         style = MaterialTheme.typography.labelSmall,
@@ -188,21 +186,21 @@ fun LogDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        TextButton(
-                            onClick = onInspectXrayJson,
-                            modifier = Modifier.testTag("inspect_xray_json_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Code,
+                                imageVector = Icons.Rounded.Shield,
                                 contentDescription = null,
-                                tint = CyanAccent,
+                                tint = NeonGreen,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Xray JSON",
+                                text = "Status Logs • Config Masked",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = CyanAccent
+                                color = TextSecondary
                             )
                         }
                         Row {
@@ -245,7 +243,7 @@ fun LogDrawer(
                     ) {
                         if (logs.isEmpty()) {
                             Text(
-                                text = "No logs yet. Tap the Power button to start Xray tunnel.",
+                                text = "No status logs yet. Tap the Power button to connect.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextMuted,
                                 modifier = Modifier.align(Alignment.Center)

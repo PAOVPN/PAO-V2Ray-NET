@@ -130,7 +130,7 @@ fun ShareExportConfigDialog(
                             text = if (server.isLocked || lockChecked) {
                                 "Protected Config (AES paovpn://)"
                             } else {
-                                "${server.protocol.label} • Port ${server.port}"
+                                "${server.protocol.label} • Encrypted Node"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (server.isLocked || lockChecked) CyanAccent else TextSecondary

@@ -15,7 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.core.ConfigCrypto
+import com.example.core.SecurityGuard
 import com.example.core.XrayConfigBuilder
 import com.example.core.XrayCoreController
 import com.example.model.LogLevel
@@ -60,14 +60,25 @@ class PaoVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             ACTION_CONNECT -> {
-                val server = VpnStateHolder.pendingServer
-                if (server == null) {
-                    VpnStateHolder.appendLog(LogLevel.ERROR, "No server profile selected.", null)
+                val detectedSniffers = SecurityGuard.detectInstalledSniffers(this)
+                if (detectedSniffers.isNotEmpty()) {
+                    VpnStateHolder.appendLog(
+                        LogLevel.ERROR,
+                        "Security Alert: Packet sniffer detected. Connection blocked.",
+                        null
+                    )
                     VpnStateHolder.setState(VpnState.DISCONNECTED)
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startForegroundWithStatus("Connecting to ${server.name}…")
+                val server = VpnStateHolder.pendingServer
+                if (server == null) {
+                    VpnStateHolder.appendLog(LogLevel.ERROR, "Disconnected: No node selected.", null)
+                    VpnStateHolder.setState(VpnState.DISCONNECTED)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                startForegroundWithStatus("Connecting…")
                 connectTunnel(server)
                 return START_STICKY
             }
@@ -84,15 +95,12 @@ class PaoVpnService : VpnService() {
 
         tunnelJob = serviceScope.launch {
             VpnStateHolder.setState(VpnState.CONNECTING)
+            VpnStateHolder.appendLog(LogLevel.INFO, "Connecting…", null)
+
             val payload = VpnStateHolder.pendingPayload
             val allowInsecureEnv = VpnStateHolder.pendingAllowVlessInsecure
 
             XrayCoreController.applyVlessInsecureEnv(allowInsecureEnv)
-            VpnStateHolder.appendLog(
-                LogLevel.INFO,
-                "Initializing Xray Core (XRAY_VLESS_ALLOW_INSECURE=${if (allowInsecureEnv) "1" else "0"})",
-                server
-            )
 
             val endpoint = XrayConfigBuilder.resolveEndpoint(server, payload, allowInsecureEnv)
             val fullXrayJson = XrayConfigBuilder.buildJson(
@@ -109,14 +117,6 @@ class PaoVpnService : VpnService() {
             )
             VpnStateHolder.setActiveMaskedConfigJson(maskedXrayJson)
 
-            val hostPreview = ConfigCrypto.displayAddress(server)
-            val sniOrHost = ConfigCrypto.displayHost(server)
-            VpnStateHolder.appendLog(
-                LogLevel.INFO,
-                "Target ${endpoint.protocol.label} • ${endpoint.transport.label} • Port ${endpoint.port} • Security ${endpoint.security.wireValue} • Host/SNI: $sniOrHost ($hostPreview)",
-                server
-            )
-
             // Real protected socket handshake / probe
             val probe = XrayCoreController.probeEndpoint(
                 endpoint = endpoint,
@@ -127,56 +127,41 @@ class PaoVpnService : VpnService() {
             if (!probe.reachable) {
                 VpnStateHolder.appendLog(
                     LogLevel.ERROR,
-                    "Handshake failed on port ${endpoint.port}: ${probe.detail}",
-                    server
+                    "Disconnected (Connection failed)",
+                    null
                 )
                 stopVpnTunnel(userInitiated = false)
                 return@launch
             }
 
-            VpnStateHolder.appendLog(
-                LogLevel.SUCCESS,
-                "Endpoint reachable: ${probe.detail}",
-                server
-            )
-
             // Start native LibXray / Libv2ray via reflection if .aar is present in app/libs
-            val nativeStarted = tryStartNativeLibXray(fullXrayJson, server)
-            if (nativeStarted) {
-                VpnStateHolder.appendLog(LogLevel.SUCCESS, "Native LibXray core started.", server)
-            } else {
-                VpnStateHolder.appendLog(
-                    LogLevel.INFO,
-                    "Xray config active (XRAY_VLESS_ALLOW_INSECURE=1). Running VpnService TUN packet monitor.",
-                    server
-                )
-            }
+            tryStartNativeLibXray(fullXrayJson, server)
 
             // Establish Android TUN interface
-            val establishedFd = establishTunInterface(server)
+            val establishedFd = establishTunInterface()
             if (establishedFd == null) {
-                VpnStateHolder.appendLog(LogLevel.ERROR, "Failed to establish Android VpnService TUN interface.", server)
+                VpnStateHolder.appendLog(LogLevel.ERROR, "Disconnected", null)
                 stopVpnTunnel(userInitiated = false)
                 return@launch
             }
             tunnelFd = establishedFd
 
             VpnStateHolder.setState(VpnState.CONNECTED)
-            updateNotification("Connected • ${server.name} (${endpoint.protocol.label}:${endpoint.port})")
+            updateNotification("Connected • Encrypted Tunnel")
             VpnStateHolder.appendLog(
                 LogLevel.SUCCESS,
-                "Connected to ${server.name} [RTT ${probe.rttMs}ms]",
-                server
+                "Connected",
+                null
             )
 
             startPacketAndStatsLoops(establishedFd, probe.rttMs)
         }
     }
 
-    private fun establishTunInterface(server: ServerProfile): ParcelFileDescriptor? {
+    private fun establishTunInterface(): ParcelFileDescriptor? {
         return runCatching {
             val builder = Builder()
-                .setSession("PAO V2Ray NET - ${server.name}")
+                .setSession("PAO V2Ray NET")
                 .setMtu(1500)
                 .addAddress("10.0.0.2", 32)
                 .addRoute("0.0.0.0", 0)
@@ -288,14 +273,14 @@ class PaoVpnService : VpnService() {
         VpnStateHolder.setState(VpnState.DISCONNECTED)
         VpnStateHolder.updateStats(VpnStats())
         if (userInitiated) {
-            VpnStateHolder.appendLog(LogLevel.WARN, "Disconnected by user.", VpnStateHolder.pendingServer)
+            VpnStateHolder.appendLog(LogLevel.WARN, "Disconnected", null)
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onRevoke() {
-        VpnStateHolder.appendLog(LogLevel.WARN, "VPN permission revoked by system.", VpnStateHolder.pendingServer)
+        VpnStateHolder.appendLog(LogLevel.WARN, "Disconnected", null)
         stopVpnTunnel(userInitiated = false)
         super.onRevoke()
     }

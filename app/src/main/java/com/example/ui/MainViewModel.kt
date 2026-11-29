@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.ConfigCrypto
+import com.example.core.SecurityGuard
 import com.example.core.V2RayUriParser
 import com.example.core.XrayConfigBuilder
 import com.example.core.XrayCoreController
@@ -52,6 +53,7 @@ data class MainUiState(
 sealed interface UiEvent {
     data class ShowMessage(val message: String, val isError: Boolean = false) : UiEvent
     data class RequestVpnPermission(val intent: Intent) : UiEvent
+    data class ShowSecurityAlert(val sniffers: List<SecurityGuard.SnifferEntry>) : UiEvent
     data object OpenImportSheet : UiEvent
 }
 
@@ -122,7 +124,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             packagesFlow.value = savedPackages
             VpnStateHolder.appendLog(
                 LogLevel.INFO,
-                "PAO V2Ray NET ready • ${XrayCoreController.detectCoreSummary()}",
+                "Disconnected • Ready",
                 null
             )
             // Check auto-sync if configured
@@ -143,7 +145,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (srv != null) {
                 VpnStateHolder.appendLog(
                     LogLevel.INFO,
-                    "Selected server: ${srv.name} (${srv.protocol.label} :${srv.port})",
+                    "Selected node: ${srv.name}",
                     srv
                 )
             }
@@ -157,7 +159,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (pkg != null) {
                 VpnStateHolder.appendLog(
                     LogLevel.INFO,
-                    "Selected payload: ${pkg.name}",
+                    "Selected package: ${pkg.name}",
                     uiState.value.selectedServer
                 )
             }
@@ -168,6 +170,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentState = uiState.value.vpnState
         if (currentState == VpnState.CONNECTED || currentState == VpnState.CONNECTING) {
             disconnectVpn(context)
+            return
+        }
+
+        val sniffers = SecurityGuard.detectInstalledSniffers(context)
+        if (sniffers.isNotEmpty()) {
+            VpnStateHolder.appendLog(
+                LogLevel.ERROR,
+                "Security Alert: Connection blocked (Packet sniffer detected).",
+                null
+            )
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowSecurityAlert(sniffers))
+            }
             return
         }
 
@@ -191,6 +206,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startVpnService(context: Context) {
+        val sniffers = SecurityGuard.detectInstalledSniffers(context)
+        if (sniffers.isNotEmpty()) {
+            VpnStateHolder.appendLog(
+                LogLevel.ERROR,
+                "Security Alert: Connection blocked (Packet sniffer detected).",
+                null
+            )
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowSecurityAlert(sniffers))
+            }
+            return
+        }
         val state = uiState.value
         val server = state.selectedServer ?: return
         VpnStateHolder.pendingServer = server
@@ -228,7 +255,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 _events.emit(UiEvent.ShowMessage("Imported ${parsed.size} server(s) successfully"))
             }.onFailure { err ->
-                VpnStateHolder.appendLog(LogLevel.ERROR, "Import failed: ${err.message}", null)
+                VpnStateHolder.appendLog(LogLevel.ERROR, "Import failed.", null)
                 _events.emit(UiEvent.ShowMessage(err.message ?: "Import failed", isError = true))
             }
         }
@@ -281,7 +308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.setSelectedServerId(profile.id)
             VpnStateHolder.appendLog(
                 LogLevel.SUCCESS,
-                "Added ${profile.protocol.label} server '${profile.name}' on port ${profile.port}",
+                "Added node '${profile.name}'",
                 profile
             )
             _events.emit(UiEvent.ShowMessage("Server '${profile.name}' added"))
@@ -408,12 +435,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 VpnStateHolder.appendLog(
                     LogLevel.SUCCESS,
-                    "Update complete: Config v${payload.version} • ${payload.servers.size} server(s), ${payload.packages.size} package(s)",
+                    "Update complete: Config v${payload.version}",
                     null
                 )
                 _events.emit(UiEvent.ShowMessage("Updated to Config v${payload.version} (${payload.servers.size} servers)"))
             }.onFailure { err ->
-                VpnStateHolder.appendLog(LogLevel.ERROR, "Online sync failed: ${err.message}", null)
+                VpnStateHolder.appendLog(LogLevel.ERROR, "Online sync failed.", null)
                 _events.emit(UiEvent.ShowMessage("Sync failed: ${err.message}", isError = true))
             }
             isSyncingFlow.value = false

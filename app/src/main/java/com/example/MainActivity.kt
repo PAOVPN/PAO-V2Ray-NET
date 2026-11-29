@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.SecurityGuard
 import com.example.ui.HomeScreen
 import com.example.ui.MainViewModel
 import com.example.ui.UiEvent
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
                 val context = LocalContext.current
                 val snackbarHostState = remember { SnackbarHostState() }
                 var openImportOnRequest by remember { mutableStateOf(false) }
+                var securityAlertSniffers by remember { mutableStateOf<List<SecurityGuard.SnifferEntry>?>(null) }
 
                 val vpnPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
@@ -61,6 +63,9 @@ class MainActivity : ComponentActivity() {
                             is UiEvent.RequestVpnPermission -> {
                                 vpnPermissionLauncher.launch(event.intent)
                             }
+                            is UiEvent.ShowSecurityAlert -> {
+                                securityAlertSniffers = event.sniffers
+                            }
                             UiEvent.OpenImportSheet -> {
                                 openImportOnRequest = true
                             }
@@ -73,6 +78,8 @@ class MainActivity : ComponentActivity() {
                     snackbarHostState = snackbarHostState,
                     showAppToolsOnRequest = openImportOnRequest,
                     onConsumeOpenImportRequest = { openImportOnRequest = false },
+                    securityAlertSniffers = securityAlertSniffers,
+                    onDismissSecurityAlert = { securityAlertSniffers = null },
                     onPowerClick = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                             ContextCompat.checkSelfPermission(
@@ -96,8 +103,7 @@ class MainActivity : ComponentActivity() {
                     onLockInPlace = viewModel::lockServerInPlace,
                     onSaveSettings = viewModel::saveSettings,
                     onSyncNow = { url -> viewModel.syncFromGitHubUrl(url) },
-                    onClearLogs = viewModel::clearLogs,
-                    onGetMaskedXrayJson = viewModel::getMaskedXrayConfigPreview
+                    onClearLogs = viewModel::clearLogs
                 )
             }
         }
