@@ -197,12 +197,7 @@ fun HomeScreen(
                         }
                     },
                     onUpdateClick = {
-                        if (uiState.settings.githubSyncUrl.isBlank()) {
-                            appToolsInitialTab = 3
-                            showAppToolsSheet = true
-                        } else {
-                            onSyncNow(null)
-                        }
+                        onSyncNow(null)
                     }
                 )
             }
@@ -316,15 +311,8 @@ fun HomeScreen(
                                     showOverflowMenu = false
                                     appToolsInitialTab = 0
                                     showAppToolsSheet = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Add Manual Server", color = TextPrimary) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    appToolsInitialTab = 1
-                                    showAppToolsSheet = true
-                                }
+                                },
+                                modifier = Modifier.testTag("menu_import_config")
                             )
                             DropdownMenuItem(
                                 text = { Text("AES Config Lock & Export", color = TextPrimary) },
@@ -332,7 +320,8 @@ fun HomeScreen(
                                     showOverflowMenu = false
                                     appToolsInitialTab = 2
                                     showAppToolsSheet = true
-                                }
+                                },
+                                modifier = Modifier.testTag("menu_aes_lock")
                             )
                             DropdownMenuItem(
                                 text = { Text("GitHub Online Sync Settings", color = TextPrimary) },
@@ -340,21 +329,8 @@ fun HomeScreen(
                                     showOverflowMenu = false
                                     appToolsInitialTab = 3
                                     showAppToolsSheet = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Inspect Xray JSON", color = CyanAccent) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showXrayJsonDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Clear Connection Logs", color = TextSecondary) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onClearLogs()
-                                }
+                                },
+                                modifier = Modifier.testTag("menu_github_sync")
                             )
                         }
                     }
@@ -467,12 +443,7 @@ fun HomeScreen(
                 showAppToolsSheet = true
             },
             onTriggerSync = {
-                if (uiState.settings.githubSyncUrl.isBlank()) {
-                    appToolsInitialTab = 3
-                    showAppToolsSheet = true
-                } else {
-                    onSyncNow(null)
-                }
+                onSyncNow(null)
             },
             onDismiss = { showServerSheet = false }
         )

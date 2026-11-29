@@ -31,20 +31,20 @@ class ExampleUnitTest {
             path = "/vless"
         )
 
-        val payload80 = DefaultPayloads.presets.first { it.id == "ws_port_80" }
+        val payload80 = DefaultPayloads.presets.first { it.id == "th_ais_80" }
         val eff80 = XrayConfigBuilder.resolveEndpoint(baseServer, payload80, globalAllowVlessInsecure = true)
         assertEquals(80, eff80.port)
         assertEquals(SecurityType.NONE, eff80.security)
         assertEquals(TransportType.WS, eff80.transport)
         assertTrue(eff80.allowInsecure)
 
-        val payload8080 = DefaultPayloads.presets.first { it.id == "ws_port_8080" }
+        val payload8080 = DefaultPayloads.presets.first { it.id == "th_dtac_8080" }
         val eff8080 = XrayConfigBuilder.resolveEndpoint(baseServer, payload8080, globalAllowVlessInsecure = true)
         assertEquals(8080, eff8080.port)
         assertEquals(SecurityType.NONE, eff8080.security)
         assertEquals("http", eff8080.headerType)
 
-        val payload8880 = DefaultPayloads.presets.first { it.id == "ws_port_8880" }
+        val payload8880 = DefaultPayloads.presets.first { it.id == "all_sim_8880" }
         val eff8880 = XrayConfigBuilder.resolveEndpoint(baseServer, payload8880, globalAllowVlessInsecure = true)
         assertEquals(8880, eff8880.port)
         assertEquals(SecurityType.NONE, eff8880.security)

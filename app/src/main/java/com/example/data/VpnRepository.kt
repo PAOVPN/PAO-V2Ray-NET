@@ -59,7 +59,8 @@ class VpnRepository(private val context: Context) {
             configVersion = prefs[Keys.CONFIG_VERSION] ?: "1.0.0",
             marqueeNotice = prefs[Keys.MARQUEE_NOTICE]
                 ?: "PAO V2Ray NET • Ad-Free & Unlimited • Supports VLESS, VMess, Shadowsocks on Ports 80, 8080, 8880 & 443",
-            githubSyncUrl = prefs[Keys.GITHUB_SYNC_URL] ?: "",
+            githubSyncUrl = prefs[Keys.GITHUB_SYNC_URL]?.takeIf { it.isNotBlank() }
+                ?: DEFAULT_GITHUB_SYNC_URL,
             telegramUrl = prefs[Keys.TELEGRAM_URL] ?: "https://t.me/",
             allowVlessInsecure = prefs[Keys.ALLOW_VLESS_INSECURE] ?: true,
             autoSyncOnLaunch = prefs[Keys.AUTO_SYNC_ON_LAUNCH] ?: false
@@ -189,15 +190,24 @@ class VpnRepository(private val context: Context) {
 
     private fun parseStructuredJsonUpdate(jsonStr: String, passphrase: String): OnlineUpdatePayload {
         val root = JSONObject(jsonStr)
-        val version = root.optString("version", "1.0.0")
-        val notice = root.optString(
-            "notice",
-            "PAO V2Ray NET • Config v$version synced successfully"
-        )
-        val telegramUrl = root.optString("telegramUrl", "").takeIf { it.isNotBlank() }
+        val version = root.optString("version", "").ifBlank {
+            root.optString("Version", "").ifBlank {
+                root.optString("configVersion", "1.0.0")
+            }
+        }
+        val notice = root.optString("notice", "").ifBlank {
+            root.optString("Notice", "").ifBlank {
+                root.optString("message", "").ifBlank {
+                    "PAO V2Ray NET • Config v$version synced successfully"
+                }
+            }
+        }
+        val telegramUrl = root.optString("telegramUrl", "").ifBlank {
+            root.optString("telegram", "")
+        }.takeIf { it.isNotBlank() }
 
         val servers = mutableListOf<ServerProfile>()
-        val serversArr = root.optJSONArray("servers")
+        val serversArr = root.optJSONArray("servers") ?: root.optJSONArray("Servers")
         if (serversArr != null) {
             for (i in 0 until serversArr.length()) {
                 val item = serversArr.get(i)
@@ -208,13 +218,18 @@ class VpnRepository(private val context: Context) {
                         }
                     }
                     is JSONObject -> {
-                        val rawUri = item.optString("uri", "").ifBlank { item.optString("config", "") }
+                        val rawUri = item.optString("uri", "")
+                            .ifBlank { item.optString("config", "") }
+                            .ifBlank { item.optString("link", "") }
+                            .ifBlank { item.optString("url", "") }
                         if (rawUri.isNotBlank()) {
                             V2RayUriParser.parseSingle(rawUri, passphrase)?.let { parsed ->
-                                val overrideName = item.optString("name", "").ifBlank { parsed.name }
-                                val overrideCountry = item.optString("countryCode", "").ifBlank {
-                                    V2RayUriParser.inferCountryCode(overrideName)
-                                }
+                                val overrideName = item.optString("name", "")
+                                    .ifBlank { item.optString("Name", "") }
+                                    .ifBlank { parsed.name }
+                                val overrideCountry = item.optString("countryCode", "")
+                                    .ifBlank { item.optString("country", "") }
+                                    .ifBlank { V2RayUriParser.inferCountryCode(overrideName) }
                                 val locked = item.optBoolean("locked", parsed.isLocked)
                                 servers.add(
                                     parsed.copy(
@@ -236,7 +251,7 @@ class VpnRepository(private val context: Context) {
         }
 
         val packages = mutableListOf<PayloadPackage>()
-        val packagesArr = root.optJSONArray("packages")
+        val packagesArr = root.optJSONArray("packages") ?: root.optJSONArray("Packages")
         if (packagesArr != null) {
             for (i in 0 until packagesArr.length()) {
                 packages.add(jsonToPayload(packagesArr.getJSONObject(i)))
@@ -294,6 +309,9 @@ class VpnRepository(private val context: Context) {
     }
 
     companion object {
+        const val DEFAULT_GITHUB_SYNC_URL =
+            "https://raw.githubusercontent.com/PAOVPN/PAO-V2Ray-NET/main/PAO-V2ray.json"
+
         val SAMPLE_GITHUB_JSON_SCHEMA = """
             {
               "version": "2.4.0",

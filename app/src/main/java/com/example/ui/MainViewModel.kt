@@ -363,11 +363,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncFromGitHubUrl(overrideUrl: String? = null, passphrase: String = "") {
         viewModelScope.launch {
-            val url = (overrideUrl ?: uiState.value.settings.githubSyncUrl).trim()
-            if (url.isBlank()) {
-                _events.emit(UiEvent.ShowMessage("Set your GitHub Raw JSON URL in App > Sync Settings first.", isError = true))
-                return@launch
-            }
+            val url = (overrideUrl ?: uiState.value.settings.githubSyncUrl)
+                .trim()
+                .ifBlank { VpnRepository.DEFAULT_GITHUB_SYNC_URL }
             isSyncingFlow.value = true
             VpnStateHolder.appendLog(LogLevel.INFO, "Syncing online update from GitHub JSON…", null)
             runCatching {

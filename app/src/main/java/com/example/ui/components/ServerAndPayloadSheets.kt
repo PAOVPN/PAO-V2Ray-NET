@@ -330,15 +330,11 @@ fun PayloadSelectorSheet(
                     style = MaterialTheme.typography.titleLarge,
                     color = TextPrimary
                 )
-                TextButton(
-                    onClick = { showCreateForm = !showCreateForm },
-                    modifier = Modifier.testTag("toggle_custom_payload_form")
-                ) {
-                    Text(
-                        text = if (showCreateForm) "Back to List" else "+ Custom Payload",
-                        color = CyanAccent
-                    )
-                }
+                Text(
+                    text = "${packages.size} presets",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CyanAccent
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
