@@ -1,0 +1,6 @@
+{
+  "name": "PAO V2Ray NET",
+  "description": "Ad-free V2Ray VPN client supporting VLESS, VMess, and Shadowsocks across ports 80, 8080, 8880, and 443 with AES config lock and GitHub JSON online sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

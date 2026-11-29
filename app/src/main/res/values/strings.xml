@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">PAO V2Ray NET</string>
+    <string name="vpn_notification_channel_name">VPN Connection</string>
+    <string name="vpn_notification_channel_desc">Shows active V2Ray tunnel status and live data usage</string>
+    <string name="vpn_status_disconnected">Disconnected</string>
+    <string name="vpn_status_connecting">Connecting…</string>
+    <string name="vpn_status_connected">Connected</string>
+    <string name="default_marquee_notice">PAO V2Ray NET • Ad-Free &amp; Unlimited • Supports VLESS, VMess, Shadowsocks on Ports 80, 8080, 8880 &amp; 443</string>
+</resources>
