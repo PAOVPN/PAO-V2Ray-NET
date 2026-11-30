@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.ConfigCrypto
@@ -39,6 +40,11 @@ class VpnRepository(private val context: Context) {
         val TELEGRAM_URL = stringPreferencesKey("telegram_url")
         val ALLOW_VLESS_INSECURE = booleanPreferencesKey("allow_vless_insecure")
         val AUTO_SYNC_ON_LAUNCH = booleanPreferencesKey("auto_sync_on_launch")
+        val LOCAL_SOCKS_PORT = intPreferencesKey("local_socks_port")
+        val LOCAL_HTTP_PORT = intPreferencesKey("local_http_port")
+        val UDPGW_PORT = intPreferencesKey("udpgw_port")
+        val HTTP_PROTOCOL_VERSION = stringPreferencesKey("http_protocol_version")
+        val CUSTOM_USER_AGENT = stringPreferencesKey("custom_user_agent")
         val SELECTED_SERVER_ID = stringPreferencesKey("selected_server_id")
         val SELECTED_PAYLOAD_ID = stringPreferencesKey("selected_payload_id")
     }
@@ -58,13 +64,19 @@ class VpnRepository(private val context: Context) {
         AppSettings(
             configVersion = prefs[Keys.CONFIG_VERSION] ?: "1.0.0",
             marqueeNotice = prefs[Keys.MARQUEE_NOTICE]
-                ?: "PAO V2Ray NET • Ad-Free & Unlimited • Supports VLESS, VMess, Shadowsocks on Ports 80, 8080, 8880 & 443",
+                ?: "PAO V2Ray NET • Ad-Free & Unlimited • Supports VLESS, VMess, Shadowsocks & SSH Payload Tunnel",
             githubSyncUrl = prefs[Keys.GITHUB_SYNC_URL]?.takeIf { it.isNotBlank() }
                 ?: DEFAULT_GITHUB_SYNC_URL,
             telegramUrl = prefs[Keys.TELEGRAM_URL]?.takeIf { it.isNotBlank() && it != "https://t.me/" }
                 ?: "https://t.me/HiInternets",
             allowVlessInsecure = prefs[Keys.ALLOW_VLESS_INSECURE] ?: true,
-            autoSyncOnLaunch = prefs[Keys.AUTO_SYNC_ON_LAUNCH] ?: false
+            autoSyncOnLaunch = prefs[Keys.AUTO_SYNC_ON_LAUNCH] ?: false,
+            localSocksPort = prefs[Keys.LOCAL_SOCKS_PORT]?.takeIf { it in 1024..65535 } ?: 10808,
+            localHttpPort = prefs[Keys.LOCAL_HTTP_PORT]?.takeIf { it in 1024..65535 } ?: 10809,
+            udpgwPort = prefs[Keys.UDPGW_PORT]?.takeIf { it in 1..65535 } ?: 7300,
+            httpProtocolVersion = prefs[Keys.HTTP_PROTOCOL_VERSION]?.takeIf { it.isNotBlank() } ?: "HTTP/1.1",
+            customUserAgent = prefs[Keys.CUSTOM_USER_AGENT]?.takeIf { it.isNotBlank() }
+                ?: AppSettings.DEFAULT_USER_AGENT
         )
     }
 
@@ -83,6 +95,11 @@ class VpnRepository(private val context: Context) {
             prefs[Keys.TELEGRAM_URL] = updated.telegramUrl
             prefs[Keys.ALLOW_VLESS_INSECURE] = updated.allowVlessInsecure
             prefs[Keys.AUTO_SYNC_ON_LAUNCH] = updated.autoSyncOnLaunch
+            prefs[Keys.LOCAL_SOCKS_PORT] = updated.localSocksPort
+            prefs[Keys.LOCAL_HTTP_PORT] = updated.localHttpPort
+            prefs[Keys.UDPGW_PORT] = updated.udpgwPort
+            prefs[Keys.HTTP_PROTOCOL_VERSION] = updated.httpProtocolVersion
+            prefs[Keys.CUSTOM_USER_AGENT] = updated.customUserAgent
         }
     }
 

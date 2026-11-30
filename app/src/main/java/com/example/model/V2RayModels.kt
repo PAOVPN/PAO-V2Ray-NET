@@ -5,7 +5,13 @@ import java.util.UUID
 enum class V2RayProtocol(val label: String) {
     VLESS("VLESS"),
     VMESS("VMess"),
-    SHADOWSOCKS("Shadowsocks")
+    SHADOWSOCKS("Shadowsocks"),
+    SSH_PROXY("SSH + Proxy"),
+    SSH_WS("SSH + WS/WSS"),
+    SSH_DIRECT("Direct SSH");
+
+    val isSshMode: Boolean
+        get() = this == SSH_PROXY || this == SSH_WS || this == SSH_DIRECT
 }
 
 enum class TransportType(val wireValue: String, val label: String) {
@@ -60,6 +66,10 @@ data class ServerProfile(
     val serviceName: String = "",
     val headerType: String = "none",
     val allowInsecure: Boolean = true,
+    val sshUsername: String = "",
+    val remoteProxyHost: String = "",
+    val remoteProxyPort: Int = 8080,
+    val customPayload: String = "",
     val isLocked: Boolean = false,
     val lockOptions: LockOptions = LockOptions(),
     val sourceTag: String = "Manual",
@@ -99,12 +109,22 @@ data class LogEntry(
 
 data class AppSettings(
     val configVersion: String = "1.0.0",
-    val marqueeNotice: String = "PAO V2Ray NET • Ad-Free & Unlimited • Supports VLESS, VMess, Shadowsocks on Ports 80, 8080, 8880 & 443",
+    val marqueeNotice: String = "PAO V2Ray NET • Ad-Free & Unlimited • Supports VLESS, VMess, Shadowsocks & SSH Payload Tunnel",
     val githubSyncUrl: String = "https://raw.githubusercontent.com/PAOVPN/PAO-V2Ray-NET/main/PAO-V2ray.json",
     val telegramUrl: String = "https://t.me/HiInternets",
     val allowVlessInsecure: Boolean = true,
-    val autoSyncOnLaunch: Boolean = false
-)
+    val autoSyncOnLaunch: Boolean = false,
+    val localSocksPort: Int = 10808,
+    val localHttpPort: Int = 10809,
+    val udpgwPort: Int = 7300,
+    val httpProtocolVersion: String = "HTTP/1.1",
+    val customUserAgent: String = DEFAULT_USER_AGENT
+) {
+    companion object {
+        const val DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+    }
+}
 
 data class OnlineUpdatePayload(
     val version: String,

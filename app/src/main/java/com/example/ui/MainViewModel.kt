@@ -223,6 +223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         VpnStateHolder.pendingServer = server
         VpnStateHolder.pendingPayload = state.selectedPayload
         VpnStateHolder.pendingAllowVlessInsecure = state.settings.allowVlessInsecure
+        VpnStateHolder.pendingSettings = state.settings
 
         val intent = Intent(context, PaoVpnService::class.java).apply {
             action = PaoVpnService.ACTION_CONNECT
@@ -276,14 +277,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         path: String,
         serviceName: String,
         headerType: String,
-        allowInsecure: Boolean
+        allowInsecure: Boolean,
+        sshUsername: String = "",
+        remoteProxy: String = "",
+        customPayload: String = ""
     ) {
         viewModelScope.launch {
-            if (address.isBlank() || uuidOrPassword.isBlank()) {
-                _events.emit(UiEvent.ShowMessage("Server Host and UUID/Password are required.", isError = true))
+            if (address.isBlank()) {
+                _events.emit(UiEvent.ShowMessage("Server Host / IP is required.", isError = true))
                 return@launch
             }
-            val finalName = name.ifBlank { "${protocol.label}-${countryCode.uppercase()}:$port" }
+            if (protocol.isSshMode && (sshUsername.isBlank() || uuidOrPassword.isBlank())) {
+                _events.emit(UiEvent.ShowMessage("SSH Username and Password are required.", isError = true))
+                return@launch
+            }
+            if (!protocol.isSshMode && uuidOrPassword.isBlank()) {
+                _events.emit(UiEvent.ShowMessage("UUID / Password is required.", isError = true))
+                return@launch
+            }
+
+            val proxyParts = remoteProxy.trim().split(":")
+            val proxyHost = proxyParts.firstOrNull()?.trim().orEmpty()
+            val proxyPort = proxyParts.getOrNull(1)?.trim()?.toIntOrNull() ?: 8080
+
+            val finalName = name.ifBlank { "${protocol.label}-${countryCode.uppercase()}" }
             val profile = ServerProfile(
                 name = finalName,
                 countryCode = countryCode.uppercase().ifBlank { V2RayUriParser.inferCountryCode(finalName) },
@@ -300,6 +317,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 serviceName = serviceName.trim(),
                 headerType = headerType.ifBlank { "none" },
                 allowInsecure = allowInsecure,
+                sshUsername = sshUsername.trim(),
+                remoteProxyHost = proxyHost,
+                remoteProxyPort = proxyPort,
+                customPayload = customPayload.trim(),
                 sourceTag = "Manual"
             )
             val updated = serversFlow.value + profile
@@ -453,7 +474,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         marqueeNotice: String,
         configVersion: String,
         allowVlessInsecure: Boolean,
-        autoSyncOnLaunch: Boolean
+        autoSyncOnLaunch: Boolean,
+        localSocksPort: Int = 10808,
+        localHttpPort: Int = 10809,
+        udpgwPort: Int = 7300,
+        httpProtocolVersion: String = "HTTP/1.1"
     ) {
         viewModelScope.launch {
             XrayCoreController.applyVlessInsecureEnv(allowVlessInsecure)
@@ -464,7 +489,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     marqueeNotice = marqueeNotice.trim().ifBlank { it.marqueeNotice },
                     configVersion = configVersion.trim().ifBlank { it.configVersion },
                     allowVlessInsecure = allowVlessInsecure,
-                    autoSyncOnLaunch = autoSyncOnLaunch
+                    autoSyncOnLaunch = autoSyncOnLaunch,
+                    localSocksPort = localSocksPort.coerceIn(1024, 65535),
+                    localHttpPort = localHttpPort.coerceIn(1024, 65535),
+                    udpgwPort = udpgwPort.coerceIn(1, 65535),
+                    httpProtocolVersion = httpProtocolVersion.ifBlank { "HTTP/1.1" }
                 )
             }
             _events.emit(UiEvent.ShowMessage("Settings saved"))

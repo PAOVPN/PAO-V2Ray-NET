@@ -2,6 +2,7 @@ package com.example
 
 import com.example.core.ConfigCrypto
 import com.example.core.NativeKeyBridge
+import com.example.core.PayloadEngine
 import com.example.core.V2RayUriParser
 import com.example.core.XrayConfigBuilder
 import com.example.model.DefaultPayloads
@@ -14,6 +15,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.ServerSocket
+import java.net.Socket
 
 class ExampleUnitTest {
 
@@ -113,5 +118,115 @@ class ExampleUnitTest {
         assertFalse(cleaned.contains("cdn.true.example.com"))
         assertFalse(cleaned.contains("12345678-1234"))
         assertFalse(cleaned.contains("10.20.30.40"))
+    }
+
+    @Test
+    fun `payload engine parses crlf variables split instant_split delay_split and methods`() {
+        val template =
+            "CONNECT / HTTP/1.1[crlf]Host: example.com[crlf][crlf][split][crlf]PATCH / [protocol][crlf]Host:[host][crlf]X-Port:[port][crlf]X-Target:[host_port][crlf]User-Agent:[ua][crlf]CF-RAY: 123[lf]Upgrade: websocket\\r\\n[cr]"
+        val ctx = PayloadEngine.PayloadContext(
+            targetHost = "ssh.sg-edge.net",
+            targetPort = 443,
+            userAgent = "TestUA/2.0",
+            httpProtocol = "HTTP/1.2"
+        )
+        val steps = PayloadEngine.parseSteps(template, ctx)
+        assertEquals(3, steps.size)
+
+        val part1 = String((steps[0] as PayloadEngine.PayloadStep.Send).bytes, Charsets.ISO_8859_1)
+        assertEquals("CONNECT / HTTP/1.1\r\nHost: example.com\r\n\r\n", part1)
+
+        val split = steps[1] as PayloadEngine.PayloadStep.Split
+        assertEquals(60L, split.delayMs)
+
+        val part2 = String((steps[2] as PayloadEngine.PayloadStep.Send).bytes, Charsets.ISO_8859_1)
+        assertTrue(part2.startsWith("\r\nPATCH / HTTP/1.2\r\n"))
+        assertTrue(part2.contains("Host:ssh.sg-edge.net\r\n"))
+        assertTrue(part2.contains("X-Port:443\r\n"))
+        assertTrue(part2.contains("X-Target:ssh.sg-edge.net:443\r\n"))
+        assertTrue(part2.contains("User-Agent:TestUA/2.0\r\n"))
+        assertTrue(part2.contains("CF-RAY: 123\n"))
+        assertTrue(part2.endsWith("Upgrade: websocket\r\n\r"))
+
+        val splitModes = PayloadEngine.parseSteps("GET / [instant_split]POST / [delay_split]END", ctx)
+        assertEquals(0L, (splitModes[1] as PayloadEngine.PayloadStep.Split).delayMs)
+        assertEquals(350L, (splitModes[3] as PayloadEngine.PayloadStep.Split).delayMs)
+    }
+
+    @Test
+    fun `payload injection handles http 101 upgrade and direct ssh banner pushback`() {
+        val serverSocket = ServerSocket(0)
+        val port = serverSocket.localPort
+        val serverThread = Thread {
+            serverSocket.accept().use { client ->
+                val inp = client.getInputStream()
+                val buf = ByteArray(1024)
+                inp.read(buf)
+                client.getOutputStream().write(
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\nSSH-2.0-OpenSSH_9.0\r\n"
+                        .toByteArray(Charsets.ISO_8859_1)
+                )
+                client.getOutputStream().flush()
+            }
+            serverSocket.close()
+        }.apply { start() }
+
+        Socket("127.0.0.1", port).use { sock ->
+            val result = PayloadEngine.injectAndAwaitUpgrade(
+                outputStream = sock.getOutputStream(),
+                inputStream = sock.getInputStream(),
+                template = "PATCH / [protocol][crlf]Host: [host][crlf][instant_split]Upgrade: websocket[crlf][crlf]",
+                context = PayloadEngine.PayloadContext("127.0.0.1", port)
+            )
+            assertEquals(101, result.statusCode)
+            val banner = result.bufferedInput.bufferedReader().readLine()
+            assertEquals("SSH-2.0-OpenSSH_9.0", banner)
+        }
+        serverThread.join(2000)
+
+        // Direct SSH stream pushback
+        val directStream = ByteArrayInputStream("SSH-2.0-Dropbear\r\n".toByteArray(Charsets.ISO_8859_1))
+        val directOut = ByteArrayOutputStream()
+        val directRes = PayloadEngine.injectAndAwaitUpgrade(
+            outputStream = directOut,
+            inputStream = directStream,
+            template = "",
+            context = PayloadEngine.PayloadContext("127.0.0.1", 22)
+        )
+        assertEquals(null, directRes.statusCode)
+        assertEquals("SSH-2.0-Dropbear", directRes.bufferedInput.bufferedReader().readLine())
+    }
+
+    @Test
+    fun `ssh proxy and payload sanitizeLog scrubbing and display masking`() {
+        val sshServer = ServerProfile(
+            name = "SG-SSH-Node",
+            countryCode = "SG",
+            protocol = V2RayProtocol.SSH_PROXY,
+            address = "198.51.100.88",
+            port = 22,
+            uuidOrPassword = "SuperSecretSshPass99",
+            sshUsername = "pao_vip_user",
+            remoteProxyHost = "203.0.113.77",
+            remoteProxyPort = 3128,
+            sni = "sni.carrier.example",
+            customPayload = "CONNECT [host_port] HTTP/1.1[crlf]Host: sni.carrier.example[crlf][crlf]",
+            isLocked = true
+        )
+
+        assertEquals("•••.•••.•••.•••", ConfigCrypto.displayAddress(sshServer))
+        assertEquals("••••••••-••••-••••", ConfigCrypto.displaySecret(sshServer))
+        assertEquals("•••.locked", ConfigCrypto.displayHost(sshServer))
+
+        val rawLog = "Auth user=pao_vip_user pass=SuperSecretSshPass99 proxy=203.0.113.77:3128 " +
+            "target=198.51.100.88:22 sni=sni.carrier.example payload=${sshServer.customPayload}"
+        val scrubbed = ConfigCrypto.sanitizeLog(rawLog, sshServer)
+        assertFalse(scrubbed.contains("pao_vip_user"))
+        assertFalse(scrubbed.contains("SuperSecretSshPass99"))
+        assertFalse(scrubbed.contains("203.0.113.77"))
+        assertFalse(scrubbed.contains("3128"))
+        assertFalse(scrubbed.contains("198.51.100.88"))
+        assertFalse(scrubbed.contains("sni.carrier.example"))
+        assertFalse(scrubbed.contains("CONNECT"))
     }
 }

@@ -111,6 +111,10 @@ object ConfigCrypto {
         put("serviceName", server.serviceName)
         put("headerType", server.headerType)
         put("allowInsecure", server.allowInsecure)
+        put("sshUsername", server.sshUsername)
+        put("remoteProxyHost", server.remoteProxyHost)
+        put("remoteProxyPort", server.remoteProxyPort)
+        put("customPayload", server.customPayload)
         put("isLocked", server.isLocked)
         put("sourceTag", server.sourceTag)
         put("networkLabel", server.networkLabel)
@@ -159,6 +163,10 @@ object ConfigCrypto {
             serviceName = json.optString("serviceName", ""),
             headerType = json.optString("headerType", "none"),
             allowInsecure = json.optBoolean("allowInsecure", true),
+            sshUsername = json.optString("sshUsername", ""),
+            remoteProxyHost = json.optString("remoteProxyHost", ""),
+            remoteProxyPort = json.optInt("remoteProxyPort", 8080),
+            customPayload = json.optString("customPayload", ""),
             isLocked = json.optBoolean("isLocked", false),
             lockOptions = lockOptions,
             sourceTag = json.optString("sourceTag", "Imported"),
@@ -189,11 +197,26 @@ object ConfigCrypto {
     fun sanitizeLog(message: String, server: ServerProfile?): String {
         var out = message
         if (server != null) {
+            if (server.customPayload.isNotBlank()) {
+                out = out.replace(server.customPayload, "•••", ignoreCase = true)
+                server.customPayload.lines().map { it.trim() }.filter { it.length >= 4 }.forEach { line ->
+                    out = out.replace(line, "•••", ignoreCase = true)
+                }
+            }
             if (server.address.isNotBlank()) {
                 out = out.replace(server.address, "•••", ignoreCase = true)
             }
             if (server.uuidOrPassword.isNotBlank()) {
                 out = out.replace(server.uuidOrPassword, "•••", ignoreCase = true)
+            }
+            if (server.sshUsername.isNotBlank()) {
+                out = out.replace(server.sshUsername, "•••", ignoreCase = true)
+            }
+            if (server.remoteProxyHost.isNotBlank()) {
+                out = out.replace(server.remoteProxyHost, "•••", ignoreCase = true)
+            }
+            if (server.remoteProxyPort > 0) {
+                out = out.replace(Regex("\\b${server.remoteProxyPort}\\b"), "•••")
             }
             if (server.host.isNotBlank()) {
                 out = out.replace(server.host, "•••", ignoreCase = true)

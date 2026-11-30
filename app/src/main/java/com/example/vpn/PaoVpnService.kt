@@ -15,11 +15,15 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.core.PayloadEngine
 import com.example.core.SecurityGuard
+import com.example.core.SshTunnelEngine
 import com.example.core.XrayConfigBuilder
 import com.example.core.XrayCoreController
 import com.example.model.LogLevel
+import com.example.model.SecurityType
 import com.example.model.ServerProfile
+import com.example.model.V2RayProtocol
 import com.example.model.VpnState
 import com.example.model.VpnStats
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +35,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.FileInputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.nio.ByteBuffer
+import java.security.SecureRandom
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
 
 class PaoVpnService : VpnService() {
 
@@ -47,6 +58,7 @@ class PaoVpnService : VpnService() {
     private var tunnelJob: Job? = null
     private var statsJob: Job? = null
     private var nativeCoreInstance: Any? = null
+    private var sshEngine: SshTunnelEngine? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -92,13 +104,40 @@ class PaoVpnService : VpnService() {
     private fun connectTunnel(server: ServerProfile) {
         tunnelJob?.cancel()
         statsJob?.cancel()
+        runCatching { sshEngine?.stop() }
+        sshEngine = null
 
         tunnelJob = serviceScope.launch {
             VpnStateHolder.setState(VpnState.CONNECTING)
             VpnStateHolder.appendLog(LogLevel.INFO, "Connecting…", null)
 
+            val settings = VpnStateHolder.pendingSettings
             val payload = VpnStateHolder.pendingPayload
             val allowInsecureEnv = VpnStateHolder.pendingAllowVlessInsecure
+
+            if (server.protocol.isSshMode) {
+                val sshConnectedRtt = runCatching {
+                    connectSshWithPayload(server, settings)
+                }.getOrElse {
+                    VpnStateHolder.appendLog(LogLevel.ERROR, "Disconnected (Connection failed)", null)
+                    stopVpnTunnel(userInitiated = false)
+                    return@launch
+                }
+
+                val establishedFd = establishTunInterface()
+                if (establishedFd == null) {
+                    VpnStateHolder.appendLog(LogLevel.ERROR, "Disconnected", null)
+                    stopVpnTunnel(userInitiated = false)
+                    return@launch
+                }
+                tunnelFd = establishedFd
+
+                VpnStateHolder.setState(VpnState.CONNECTED)
+                updateNotification("Connected • Encrypted Tunnel")
+                VpnStateHolder.appendLog(LogLevel.SUCCESS, "Connected", null)
+                startPacketAndStatsLoops(establishedFd, sshConnectedRtt)
+                return@launch
+            }
 
             XrayCoreController.applyVlessInsecureEnv(allowInsecureEnv)
 
@@ -107,12 +146,16 @@ class PaoVpnService : VpnService() {
                 server = server,
                 payload = payload,
                 globalAllowVlessInsecure = allowInsecureEnv,
+                socksPort = settings.localSocksPort,
+                httpPort = settings.localHttpPort,
                 redactSensitive = false
             )
             val maskedXrayJson = XrayConfigBuilder.buildJson(
                 server = server,
                 payload = payload,
                 globalAllowVlessInsecure = allowInsecureEnv,
+                socksPort = settings.localSocksPort,
+                httpPort = settings.localHttpPort,
                 redactSensitive = true
             )
             VpnStateHolder.setActiveMaskedConfigJson(maskedXrayJson)
@@ -156,6 +199,121 @@ class PaoVpnService : VpnService() {
 
             startPacketAndStatsLoops(establishedFd, probe.rttMs)
         }
+    }
+
+    private fun connectSshWithPayload(
+        server: ServerProfile,
+        settings: com.example.model.AppSettings
+    ): Long {
+        val startNanos = System.nanoTime()
+        val connectHost: String
+        val connectPort: Int
+        when (server.protocol) {
+            V2RayProtocol.SSH_PROXY -> {
+                connectHost = server.remoteProxyHost.ifBlank { server.address }
+                connectPort = if (server.remoteProxyHost.isNotBlank() && server.remoteProxyPort > 0) {
+                    server.remoteProxyPort
+                } else {
+                    server.port
+                }
+            }
+            V2RayProtocol.SSH_WS, V2RayProtocol.SSH_DIRECT -> {
+                connectHost = server.address
+                connectPort = server.port
+            }
+            else -> {
+                connectHost = server.address
+                connectPort = server.port
+            }
+        }
+
+        val tcpSocket = Socket()
+        protect(tcpSocket)
+        tcpSocket.soTimeout = 10_000
+        tcpSocket.connect(InetSocketAddress(connectHost, connectPort), 8_000)
+
+        val useTls = (server.protocol == V2RayProtocol.SSH_WS || server.protocol == V2RayProtocol.SSH_DIRECT) &&
+            (server.security == SecurityType.TLS || server.port in setOf(443, 8443, 2053, 2083, 2087, 2096))
+
+        val activeSocket: Socket = if (useTls) {
+            val sslContext = SSLContext.getInstance("TLS")
+            if (server.allowInsecure) {
+                val trustAll = arrayOf<javax.net.ssl.TrustManager>(
+                    object : X509TrustManager {
+                        override fun checkClientTrusted(
+                            chain: Array<out java.security.cert.X509Certificate>?,
+                            authType: String?
+                        ) {}
+                        override fun checkServerTrusted(
+                            chain: Array<out java.security.cert.X509Certificate>?,
+                            authType: String?
+                        ) {}
+                        override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = emptyArray()
+                    }
+                )
+                sslContext.init(null, trustAll, SecureRandom())
+            } else {
+                sslContext.init(null, null, null)
+            }
+            val sslSock = sslContext.socketFactory.createSocket(
+                tcpSocket,
+                connectHost,
+                connectPort,
+                true
+            ) as SSLSocket
+            val sniHost = server.sni.ifBlank { server.host.ifBlank { server.address } }
+            val sslParams = sslSock.sslParameters
+            if (sniHost.contains(".")) {
+                sslParams.serverNames = listOf(SNIHostName(sniHost))
+            }
+            sslSock.sslParameters = sslParams
+            sslSock.startHandshake()
+            sslSock
+        } else {
+            tcpSocket
+        }
+
+        val payloadTemplate = server.customPayload.ifBlank {
+            PayloadEngine.defaultPayloadForMode(
+                isWebSocket = server.protocol == V2RayProtocol.SSH_WS,
+                isProxy = server.protocol == V2RayProtocol.SSH_PROXY
+            )
+        }
+
+        val payloadCtx = PayloadEngine.PayloadContext(
+            targetHost = server.address,
+            targetPort = server.port,
+            sni = server.sni,
+            hostHeader = server.host,
+            userAgent = settings.customUserAgent,
+            httpProtocol = settings.httpProtocolVersion
+        )
+
+        val sshInputStream = if (payloadTemplate.isNotBlank()) {
+            PayloadEngine.injectAndAwaitUpgrade(
+                outputStream = activeSocket.getOutputStream(),
+                inputStream = activeSocket.getInputStream(),
+                template = payloadTemplate,
+                context = payloadCtx
+            ).bufferedInput
+        } else {
+            activeSocket.getInputStream()
+        }
+
+        val engine = SshTunnelEngine(
+            socket = activeSocket,
+            inputStream = sshInputStream,
+            outputStream = activeSocket.getOutputStream(),
+            username = server.sshUsername,
+            password = server.uuidOrPassword,
+            localSocksPort = settings.localSocksPort,
+            localHttpPort = settings.localHttpPort,
+            udpgwPort = settings.udpgwPort
+        )
+        engine.connectAndStartListeners()
+        sshEngine = engine
+        activeSocket.soTimeout = 0
+        return ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(1L)
     }
 
     private fun establishTunInterface(): ParcelFileDescriptor? {
@@ -207,8 +365,10 @@ class PaoVpnService : VpnService() {
             var prevRx = 0L
             var prevTx = 0L
             while (isActive && VpnStateHolder.vpnState.value == VpnState.CONNECTED) {
-                val uidRx = (TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L) - baselineRx).coerceAtLeast(0L)
-                val uidTx = (TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L) - baselineTx).coerceAtLeast(0L) + tunTxTotal
+                val sshRx = sshEngine?.rxBytes?.get() ?: 0L
+                val sshTx = sshEngine?.txBytes?.get() ?: 0L
+                val uidRx = (TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L) - baselineRx).coerceAtLeast(0L) + sshRx
+                val uidTx = (TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L) - baselineTx).coerceAtLeast(0L) + tunTxTotal + sshTx
 
                 val rxSpeed = (uidRx - prevRx).coerceAtLeast(0L)
                 val txSpeed = (uidTx - prevTx).coerceAtLeast(0L)
@@ -259,6 +419,9 @@ class PaoVpnService : VpnService() {
     private fun stopVpnTunnel(userInitiated: Boolean) {
         tunnelJob?.cancel()
         statsJob?.cancel()
+
+        runCatching { sshEngine?.stop() }
+        sshEngine = null
 
         runCatching {
             nativeCoreInstance?.let { point ->

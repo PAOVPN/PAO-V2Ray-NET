@@ -1,6 +1,7 @@
 package com.example.vpn
 
 import com.example.core.ConfigCrypto
+import com.example.model.AppSettings
 import com.example.model.LogEntry
 import com.example.model.LogLevel
 import com.example.model.PayloadPackage
@@ -37,6 +38,9 @@ object VpnStateHolder {
 
     @Volatile
     var pendingAllowVlessInsecure: Boolean = true
+
+    @Volatile
+    var pendingSettings: AppSettings = AppSettings()
 
     private val logIdSeq = AtomicLong(1L)
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)

@@ -324,7 +324,7 @@ fun ImportConfigOrFileDialog(
                     value = rawInput,
                     onValueChange = { rawInput = it },
                     label = { Text("Paste Link or paovpn://") },
-                    placeholder = { Text("vless://... | vmess://... | ss://... | paovpn://v1:...") },
+                    placeholder = { Text("vless:// | vmess:// | ss:// | ssh:// | paovpn://v1:...") },
                     minLines = 3,
                     maxLines = 5,
                     modifier = Modifier

@@ -201,6 +201,13 @@ object XrayConfigBuilder {
                     put("level", 0)
                 }))
             }
+
+            V2RayProtocol.SSH_PROXY, V2RayProtocol.SSH_WS, V2RayProtocol.SSH_DIRECT -> JSONObject().apply {
+                put("address", addr)
+                put("port", eff.port)
+                put("user", if (secret == "***LOCKED_CREDENTIAL***") "***LOCKED_USER***" else server.sshUsername)
+                put("password", secret)
+            }
         }
 
         val streamSettings = JSONObject().apply {
@@ -283,6 +290,9 @@ object XrayConfigBuilder {
                 V2RayProtocol.VLESS -> "vless"
                 V2RayProtocol.VMESS -> "vmess"
                 V2RayProtocol.SHADOWSOCKS -> "shadowsocks"
+                V2RayProtocol.SSH_PROXY -> "ssh-proxy"
+                V2RayProtocol.SSH_WS -> "ssh-ws"
+                V2RayProtocol.SSH_DIRECT -> "ssh-direct"
             })
             put("settings", settings)
             put("streamSettings", streamSettings)

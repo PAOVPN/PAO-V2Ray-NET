@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -53,6 +56,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.core.V2RayUriParser
 import com.example.data.VpnRepository
@@ -95,7 +100,10 @@ fun AppToolsSheet(
         path: String,
         serviceName: String,
         headerType: String,
-        allowInsecure: Boolean
+        allowInsecure: Boolean,
+        sshUsername: String,
+        remoteProxy: String,
+        customPayload: String
     ) -> Unit,
     onExportLockedConfig: (ServerProfile, String, LockOptions) -> String,
     onLockInPlace: (ServerProfile, LockOptions) -> Unit,
@@ -106,7 +114,11 @@ fun AppToolsSheet(
         marqueeNotice: String,
         configVersion: String,
         allowVlessInsecure: Boolean,
-        autoSyncOnLaunch: Boolean
+        autoSyncOnLaunch: Boolean,
+        localSocksPort: Int,
+        localHttpPort: Int,
+        udpgwPort: Int,
+        httpProtocolVersion: String
     ) -> Unit,
     onSyncNow: (String) -> Unit,
     onDismiss: () -> Unit
@@ -133,7 +145,7 @@ fun AppToolsSheet(
             )
             Spacer(modifier = Modifier.height(8.dp))
 
-            val tabs = listOf("Import URI", "Manual Server", "AES Lock", "Core & Link")
+            val tabs = listOf("Import URI", "Add Server / SSH", "AES Lock", "Core & Ports")
             ScrollableTabRow(
                 selectedTabIndex = selectedTab.coerceAtMost(tabs.lastIndex),
                 containerColor = SurfaceDark,
@@ -159,7 +171,7 @@ fun AppToolsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -171,7 +183,7 @@ fun AppToolsSheet(
                         var unlockPass by remember { mutableStateOf("") }
 
                         Text(
-                            text = "Paste VLESS, VMess, Shadowsocks (ss://), Base64 subscription, or AES-Locked (paovpn://v1:...) config:",
+                            text = "Paste VLESS, VMess, Shadowsocks (ss://), SSH (ssh://), Base64 subscription, or AES-Locked (paovpn://v1:...) config:",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary
                         )
@@ -180,7 +192,7 @@ fun AppToolsSheet(
                             value = uriText,
                             onValueChange = { uriText = it },
                             label = { Text("Config URI / Subscription") },
-                            placeholder = { Text("vless://... | vmess://... | ss://... | paovpn://v1:...") },
+                            placeholder = { Text("vless:// | vmess:// | ss:// | ssh:// | paovpn://v1:...") },
                             minLines = 4,
                             maxLines = 6,
                             modifier = Modifier
@@ -229,13 +241,17 @@ fun AppToolsSheet(
                     }
 
                     1 -> {
-                        // MANUAL SERVER BUILDER
+                        // MANUAL SERVER & SSH / PAYLOAD BUILDER
                         var name by remember { mutableStateOf("") }
                         var country by remember { mutableStateOf("SG") }
                         var protocol by remember { mutableStateOf(V2RayProtocol.VLESS) }
                         var address by remember { mutableStateOf("") }
                         var port by remember { mutableStateOf("80") }
-                        var uuid by remember { mutableStateOf("") }
+                        var sshUsername by remember { mutableStateOf("") }
+                        var uuidOrPassword by remember { mutableStateOf("") }
+                        var showPassword by remember { mutableStateOf(false) }
+                        var remoteProxy by remember { mutableStateOf("") }
+                        var customPayload by remember { mutableStateOf("") }
                         var ssMethod by remember { mutableStateOf("aes-256-gcm") }
                         var security by remember { mutableStateOf(SecurityType.NONE) }
                         var transport by remember { mutableStateOf(TransportType.WS) }
@@ -246,24 +262,48 @@ fun AppToolsSheet(
                         var httpHeader by remember { mutableStateOf(false) }
                         var allowInsecure by remember { mutableStateOf(true) }
 
-                        Text("Protocol", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
+                        Text("Connection Mode / Protocol", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             V2RayProtocol.entries.forEach { proto ->
                                 FilterChip(
                                     selected = protocol == proto,
-                                    onClick = { protocol = proto },
+                                    onClick = {
+                                        protocol = proto
+                                        when (proto) {
+                                            V2RayProtocol.SSH_DIRECT, V2RayProtocol.SSH_PROXY -> {
+                                                if (port in setOf("80", "443", "8080", "8880")) port = "22"
+                                                security = SecurityType.NONE
+                                                transport = TransportType.TCP
+                                            }
+                                            V2RayProtocol.SSH_WS -> {
+                                                if (port == "22") port = "80"
+                                                transport = TransportType.WS
+                                            }
+                                            else -> {}
+                                        }
+                                    },
                                     label = { Text(proto.label) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = NeonGreen.copy(alpha = 0.2f),
                                         selectedLabelColor = NeonGreen
-                                    )
+                                    ),
+                                    modifier = Modifier.testTag("mode_chip_${proto.name.lowercase()}")
                                 )
                             }
                         }
 
-                        Text("Quick Port Preset (Non-TLS & TLS)", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
+                        Text(
+                            text = if (protocol.isSshMode) "SSH / WebSocket Port Presets" else "Quick Port Preset (Non-TLS & TLS)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CyanAccent
+                        )
+                        val portOptions = if (protocol.isSshMode) {
+                            listOf("22", "80", "443", "8080", "8880", "2222")
+                        } else {
+                            listOf("80", "8080", "8880", "443", "8443", "2083")
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("80", "8080", "8880", "443", "8443", "2083").forEach { p ->
+                            portOptions.forEach { p ->
                                 FilterChip(
                                     selected = port == p,
                                     onClick = {
@@ -284,7 +324,7 @@ fun AppToolsSheet(
                                 value = name,
                                 onValueChange = { name = it },
                                 label = { Text("Server Name") },
-                                placeholder = { Text("SG VIP-80") },
+                                placeholder = { Text(if (protocol.isSshMode) "SG SSH-WS" else "SG VIP-80") },
                                 singleLine = true,
                                 modifier = Modifier.weight(2f)
                             )
@@ -302,7 +342,7 @@ fun AppToolsSheet(
                             OutlinedTextField(
                                 value = address,
                                 onValueChange = { address = it },
-                                label = { Text("Server IP / Domain") },
+                                label = { Text("Server Host / IP") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(2f)
@@ -311,7 +351,7 @@ fun AppToolsSheet(
                             OutlinedTextField(
                                 value = port,
                                 onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                                label = { Text("Port") },
+                                label = { Text(if (protocol.isSshMode) "SSH Port" else "Port") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
@@ -319,17 +359,72 @@ fun AppToolsSheet(
                             )
                         }
 
+                        if (protocol.isSshMode) {
+                            OutlinedTextField(
+                                value = sshUsername,
+                                onValueChange = { sshUsername = it },
+                                label = { Text("SSH Username") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("manual_ssh_username_input")
+                            )
+                        }
+
                         OutlinedTextField(
-                            value = uuid,
-                            onValueChange = { uuid = it },
+                            value = uuidOrPassword,
+                            onValueChange = { uuidOrPassword = it },
                             label = {
-                                Text(if (protocol == V2RayProtocol.SHADOWSOCKS) "Password" else "UUID")
+                                Text(
+                                    when {
+                                        protocol.isSshMode -> "SSH Password"
+                                        protocol == V2RayProtocol.SHADOWSOCKS -> "Password"
+                                        else -> "UUID"
+                                    }
+                                )
+                            },
+                            visualTransformation = if (protocol.isSshMode && !showPassword) {
+                                PasswordVisualTransformation()
+                            } else {
+                                VisualTransformation.None
+                            },
+                            trailingIcon = {
+                                if (protocol.isSshMode) {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password visibility",
+                                            tint = TextSecondary
+                                        )
+                                    }
+                                }
                             },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("manual_uuid_input")
                         )
+
+                        if (protocol == V2RayProtocol.SSH_PROXY || protocol.isSshMode) {
+                            OutlinedTextField(
+                                value = remoteProxy,
+                                onValueChange = { remoteProxy = it },
+                                label = {
+                                    Text(
+                                        if (protocol == V2RayProtocol.SSH_PROXY) {
+                                            "Remote HTTP Proxy (IP:Port)"
+                                        } else {
+                                            "Remote HTTP Proxy (IP:Port, optional)"
+                                        }
+                                    )
+                                },
+                                placeholder = { Text("proxy.example.com:8080") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("manual_remote_proxy_input")
+                            )
+                        }
 
                         if (protocol == V2RayProtocol.SHADOWSOCKS) {
                             OutlinedTextField(
@@ -341,30 +436,46 @@ fun AppToolsSheet(
                             )
                         }
 
-                        Text("Transport & Security", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TransportType.entries.forEach { tr ->
+                        if (!protocol.isSshMode) {
+                            Text("Transport & Security", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TransportType.entries.forEach { tr ->
+                                    FilterChip(
+                                        selected = transport == tr,
+                                        onClick = { transport = tr },
+                                        label = { Text(tr.label) }
+                                    )
+                                }
                                 FilterChip(
-                                    selected = transport == tr,
-                                    onClick = { transport = tr },
-                                    label = { Text(tr.label) }
+                                    selected = security == SecurityType.NONE,
+                                    onClick = { security = SecurityType.NONE },
+                                    label = { Text("Plain (No TLS)") }
+                                )
+                                FilterChip(
+                                    selected = security == SecurityType.TLS,
+                                    onClick = { security = SecurityType.TLS },
+                                    label = { Text("TLS") }
+                                )
+                                FilterChip(
+                                    selected = httpHeader,
+                                    onClick = { httpHeader = !httpHeader },
+                                    label = { Text("HTTP Header") }
                                 )
                             }
-                            FilterChip(
-                                selected = security == SecurityType.NONE,
-                                onClick = { security = SecurityType.NONE },
-                                label = { Text("Plain (No TLS)") }
-                            )
-                            FilterChip(
-                                selected = security == SecurityType.TLS,
-                                onClick = { security = SecurityType.TLS },
-                                label = { Text("TLS") }
-                            )
-                            FilterChip(
-                                selected = httpHeader,
-                                onClick = { httpHeader = !httpHeader },
-                                label = { Text("HTTP Header") }
-                            )
+                        } else {
+                            Text("TLS / WebSocket Encryption", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = security == SecurityType.NONE,
+                                    onClick = { security = SecurityType.NONE },
+                                    label = { Text("Plain (WS / HTTP)") }
+                                )
+                                FilterChip(
+                                    selected = security == SecurityType.TLS,
+                                    onClick = { security = SecurityType.TLS },
+                                    label = { Text("SSL / WSS (TLS)") }
+                                )
+                            }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -380,21 +491,69 @@ fun AppToolsSheet(
                                 onValueChange = { sni = it },
                                 label = { Text("SNI") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("manual_sni_input")
                             )
                         }
 
+                        if (!protocol.isSshMode) {
+                            OutlinedTextField(
+                                value = if (transport == TransportType.GRPC) serviceName else path,
+                                onValueChange = {
+                                    if (transport == TransportType.GRPC) serviceName = it else path = it
+                                },
+                                label = {
+                                    Text(if (transport == TransportType.GRPC) "gRPC serviceName" else "WebSocket / HTTP Path")
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        // Custom HTTP Payload Multiline Editor (available for SSH modes and HTTP header tuning)
+                        Text("Custom HTTP Payload (Tags & Packet Split)", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
                         OutlinedTextField(
-                            value = if (transport == TransportType.GRPC) serviceName else path,
-                            onValueChange = {
-                                if (transport == TransportType.GRPC) serviceName = it else path = it
+                            value = customPayload,
+                            onValueChange = { customPayload = it },
+                            label = { Text("Custom Payload") },
+                            placeholder = {
+                                Text("CONNECT / [protocol][crlf]Host: [host][crlf][crlf][split][crlf]PATCH / [protocol][crlf]Host:[host][crlf]Upgrade: websocket[crlf][crlf]")
                             },
-                            label = {
-                                Text(if (transport == TransportType.GRPC) "gRPC serviceName" else "WebSocket / HTTP Path")
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            minLines = 4,
+                            maxLines = 8,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("manual_custom_payload_input")
                         )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "[crlf]",
+                                "[host]",
+                                "[port]",
+                                "[host_port]",
+                                "[ua]",
+                                "[protocol]",
+                                "[split]",
+                                "[instant_split]",
+                                "[delay_split]"
+                            ).forEach { tag ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { customPayload += tag },
+                                    label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                customPayload =
+                                    "CONNECT / [protocol][crlf]Host: [host][crlf][crlf][split][crlf]PATCH / [protocol][crlf]Host:[host][crlf]Upgrade: websocket[crlf][crlf]"
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Insert Split WS/PATCH Sample Payload")
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -402,7 +561,7 @@ fun AppToolsSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Allow Insecure / Plain VLESS (XRAY_VLESS_ALLOW_INSECURE=1)",
+                                text = "Allow Insecure / Plain TLS (XRAY_VLESS_ALLOW_INSECURE=1)",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary,
                                 modifier = Modifier.weight(1f)
@@ -420,8 +579,8 @@ fun AppToolsSheet(
                                     country,
                                     protocol,
                                     address,
-                                    port.toIntOrNull() ?: 80,
-                                    uuid,
+                                    port.toIntOrNull() ?: if (protocol == V2RayProtocol.SSH_DIRECT) 22 else 80,
+                                    uuidOrPassword,
                                     ssMethod,
                                     security,
                                     transport,
@@ -430,7 +589,10 @@ fun AppToolsSheet(
                                     path,
                                     serviceName,
                                     if (httpHeader) "http" else "none",
-                                    allowInsecure
+                                    allowInsecure,
+                                    sshUsername,
+                                    remoteProxy,
+                                    customPayload
                                 )
                                 onDismiss()
                             },
@@ -478,9 +640,9 @@ fun AppToolsSheet(
                                     )
                                     Text(
                                         text = if (selectedServer.isLocked) {
-                                            "Locked • IP/UUID/Host hidden in UI & Logs"
+                                            "Locked • IP/Port/Credentials/Payload hidden in UI & Logs"
                                         } else {
-                                            "Unlocked • Ready to encrypt for sharing"
+                                            "Ready • Encrypt with C++ Native JNI AES-256"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (selectedServer.isLocked) NeonGreen else TextSecondary
@@ -581,10 +743,14 @@ fun AppToolsSheet(
                     }
 
                     3 -> {
-                        // CORE & TELEGRAM SETTINGS (Sync URL hidden behind the scenes)
+                        // CORE, LOCAL PORT SETTINGS & TELEGRAM
                         var telegramUrl by remember(settings.telegramUrl) { mutableStateOf(settings.telegramUrl) }
                         var allowInsecure by remember(settings.allowVlessInsecure) { mutableStateOf(settings.allowVlessInsecure) }
                         var autoSync by remember(settings.autoSyncOnLaunch) { mutableStateOf(settings.autoSyncOnLaunch) }
+                        var socksPort by remember(settings.localSocksPort) { mutableStateOf(settings.localSocksPort.toString()) }
+                        var httpPort by remember(settings.localHttpPort) { mutableStateOf(settings.localHttpPort.toString()) }
+                        var udpgwPort by remember(settings.udpgwPort) { mutableStateOf(settings.udpgwPort.toString()) }
+                        var httpProto by remember(settings.httpProtocolVersion) { mutableStateOf(settings.httpProtocolVersion) }
 
                         Text(
                             text = coreSummary,
@@ -597,10 +763,52 @@ fun AppToolsSheet(
                                 .padding(10.dp)
                         )
 
+                        Text("Local Tunnel Port Settings", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = socksPort,
+                                onValueChange = { socksPort = it.filter(Char::isDigit).take(5) },
+                                label = { Text("SOCKS5 Port") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_socks_port_input")
+                            )
+                            OutlinedTextField(
+                                value = httpPort,
+                                onValueChange = { httpPort = it.filter(Char::isDigit).take(5) },
+                                label = { Text("HTTP Port") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_http_port_input")
+                            )
+                            OutlinedTextField(
+                                value = udpgwPort,
+                                onValueChange = { udpgwPort = it.filter(Char::isDigit).take(5) },
+                                label = { Text("UDPGW Port") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_udpgw_port_input")
+                            )
+                        }
+
+                        Text("Payload [protocol] Version", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("HTTP/1.1", "HTTP/1.2").forEach { ver ->
+                                FilterChip(
+                                    selected = httpProto == ver,
+                                    onClick = { httpProto = ver },
+                                    label = { Text(ver) }
+                                )
+                            }
+                        }
+
                         OutlinedTextField(
                             value = telegramUrl,
                             onValueChange = { telegramUrl = it },
-                            label = { Text("Telegram Channel URL (Messenger Tab)") },
+                            label = { Text("Telegram Channel URL") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -612,7 +820,7 @@ fun AppToolsSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("XRAY_VLESS_ALLOW_INSECURE=1", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                Text("Required for plain VLESS on ports 80, 8080, 8880", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                Text("Required for plain VLESS / WSS self-signed TLS", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                             }
                             Switch(checked = allowInsecure, onCheckedChange = { allowInsecure = it })
                         }
@@ -634,7 +842,11 @@ fun AppToolsSheet(
                                     settings.marqueeNotice,
                                     settings.configVersion,
                                     allowInsecure,
-                                    autoSync
+                                    autoSync,
+                                    socksPort.toIntOrNull() ?: 10808,
+                                    httpPort.toIntOrNull() ?: 10809,
+                                    udpgwPort.toIntOrNull() ?: 7300,
+                                    httpProto
                                 )
                                 onDismiss()
                             },

@@ -133,7 +133,8 @@ fun HomeScreen(
     onImportConfigs: (String, String) -> Unit,
     onAddManualServer: (
         String, String, V2RayProtocol, String, Int, String, String,
-        SecurityType, TransportType, String, String, String, String, String, Boolean
+        SecurityType, TransportType, String, String, String, String, String, Boolean,
+        String, String, String
     ) -> Unit,
     onAddCustomPayload: (
         String, String, Int?, TransportType?, SecurityType?, String, String, String, String
@@ -141,7 +142,7 @@ fun HomeScreen(
     onExportLockedConfig: (ServerProfile, String, LockOptions) -> String,
     onExportConfigString: (ServerProfile, Boolean) -> String,
     onLockInPlace: (ServerProfile, LockOptions) -> Unit,
-    onSaveSettings: (String, String, String, String, Boolean, Boolean) -> Unit,
+    onSaveSettings: (String, String, String, String, Boolean, Boolean, Int, Int, Int, String) -> Unit,
     onSyncNow: (String?) -> Unit,
     onClearLogs: () -> Unit
 ) {
@@ -301,7 +302,7 @@ fun HomeScreen(
                                 )
                             }
                             Text(
-                                text = "Xray Core • VLESS / VMess / Shadowsocks",
+                                text = "Xray & SSH Payload Core • Encrypted Tunnel",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -331,6 +332,24 @@ fun HomeScreen(
                                     showImportDialog = true
                                 },
                                 modifier = Modifier.testTag("menu_import_config_file")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add SSH / V2Ray / Custom Payload", color = TextPrimary) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    appToolsInitialTab = 1
+                                    showAppToolsSheet = true
+                                },
+                                modifier = Modifier.testTag("menu_add_ssh_v2ray")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Local Ports & Payload Settings", color = TextPrimary) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    appToolsInitialTab = 3
+                                    showAppToolsSheet = true
+                                },
+                                modifier = Modifier.testTag("menu_local_port_settings")
                             )
                         }
                     }
@@ -593,7 +612,11 @@ fun HomeScreen(
                             uiState.settings.marqueeNotice,
                             uiState.settings.configVersion,
                             uiState.settings.allowVlessInsecure,
-                            uiState.settings.autoSyncOnLaunch
+                            uiState.settings.autoSyncOnLaunch,
+                            uiState.settings.localSocksPort,
+                            uiState.settings.localHttpPort,
+                            uiState.settings.udpgwPort,
+                            uiState.settings.httpProtocolVersion
                         )
                         showTelegramDialog = false
                         runCatching {

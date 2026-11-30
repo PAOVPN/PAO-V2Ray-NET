@@ -47,6 +47,7 @@ object V2RayUriParser {
             line.startsWith("vless://", ignoreCase = true) -> parseVless(line)
             line.startsWith("vmess://", ignoreCase = true) -> parseVmess(line)
             line.startsWith("ss://", ignoreCase = true) -> parseShadowsocks(line)
+            line.startsWith("ssh://", ignoreCase = true) -> parseSsh(line)
             else -> null
         }
     }
@@ -237,6 +238,59 @@ object V2RayUriParser {
         )
     }
 
+    private fun parseSsh(uriString: String): ServerProfile {
+        val uri = Uri.parse(uriString)
+        val userInfo = uri.userInfo?.let { urlDecode(it) }.orEmpty()
+        val username = userInfo.substringBefore(":")
+        val password = userInfo.substringAfter(":", "")
+        val host = uri.host.orEmpty()
+        val port = if (uri.port > 0) uri.port else 22
+        require(host.isNotBlank()) { "Invalid SSH URI: missing host" }
+
+        val modeParam = uri.getQueryParameter("mode")?.lowercase().orEmpty()
+        val proxyParam = uri.getQueryParameter("proxy").orEmpty()
+        val sni = uri.getQueryParameter("sni").orEmpty()
+        val hostHeader = uri.getQueryParameter("host").orEmpty()
+        val payload = uri.getQueryParameter("payload")?.let { urlDecode(it) }.orEmpty()
+        val securityParam = uri.getQueryParameter("security")?.lowercase()
+        val remark = uri.fragment?.let { urlDecode(it) }?.ifBlank { null } ?: "SSH-$host"
+
+        val (proxyHost, proxyPort) = if (proxyParam.isNotBlank()) {
+            splitHostPort(proxyParam)
+        } else {
+            "" to 8080
+        }
+
+        val protocol = when {
+            modeParam == "ws" || modeParam == "wss" || modeParam == "ssh_ws" -> V2RayProtocol.SSH_WS
+            modeParam == "proxy" || modeParam == "ssh_proxy" || proxyHost.isNotBlank() -> V2RayProtocol.SSH_PROXY
+            else -> V2RayProtocol.SSH_DIRECT
+        }
+        val security = when {
+            securityParam == "tls" || modeParam == "wss" || port in tlsPorts -> SecurityType.TLS
+            else -> SecurityType.NONE
+        }
+
+        return ServerProfile(
+            name = remark,
+            countryCode = inferCountryCode(remark),
+            protocol = protocol,
+            address = host,
+            port = port,
+            uuidOrPassword = password,
+            sshUsername = username,
+            remoteProxyHost = proxyHost,
+            remoteProxyPort = proxyPort,
+            customPayload = payload,
+            security = security,
+            transport = if (protocol == V2RayProtocol.SSH_WS) TransportType.WS else TransportType.TCP,
+            sni = sni,
+            host = hostHeader,
+            allowInsecure = true,
+            sourceTag = "SSH Import"
+        )
+    }
+
     fun exportPlainUri(server: ServerProfile): String {
         return when (server.protocol) {
             V2RayProtocol.VLESS -> {
@@ -284,6 +338,24 @@ object V2RayUriParser {
                     Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING
                 )
                 "ss://$creds@${formatHost(server.address)}:${server.port}#${urlEncode(server.name)}"
+            }
+            V2RayProtocol.SSH_PROXY, V2RayProtocol.SSH_WS, V2RayProtocol.SSH_DIRECT -> {
+                val userCreds = "${urlEncode(server.sshUsername)}:${urlEncode(server.uuidOrPassword)}"
+                val params = buildList {
+                    val modeTag = when (server.protocol) {
+                        V2RayProtocol.SSH_PROXY -> "proxy"
+                        V2RayProtocol.SSH_WS -> if (server.security == SecurityType.TLS) "wss" else "ws"
+                        else -> "direct"
+                    }
+                    add("mode=$modeTag")
+                    if (server.remoteProxyHost.isNotBlank()) {
+                        add("proxy=${urlEncode("${server.remoteProxyHost}:${server.remoteProxyPort}")}")
+                    }
+                    if (server.sni.isNotBlank()) add("sni=${urlEncode(server.sni)}")
+                    if (server.host.isNotBlank()) add("host=${urlEncode(server.host)}")
+                    if (server.customPayload.isNotBlank()) add("payload=${urlEncode(server.customPayload)}")
+                }.joinToString("&")
+                "ssh://$userCreds@${formatHost(server.address)}:${server.port}?$params#${urlEncode(server.name)}"
             }
         }
     }
