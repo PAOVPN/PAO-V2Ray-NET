@@ -241,370 +241,548 @@ fun AppToolsSheet(
                     }
 
                     1 -> {
-                        // MANUAL SERVER & SSH / PAYLOAD BUILDER
+                        // CLEAN 2-CATEGORY SERVER BUILDER: "V2Ray (Xray)" vs "SSH Tunnel"
+                        var serverCategory by remember { mutableIntStateOf(0) } // 0 = V2Ray (Xray), 1 = SSH Tunnel
+
                         var name by remember { mutableStateOf("") }
                         var country by remember { mutableStateOf("SG") }
                         var protocol by remember { mutableStateOf(V2RayProtocol.VLESS) }
                         var address by remember { mutableStateOf("") }
                         var port by remember { mutableStateOf("80") }
-                        var sshUsername by remember { mutableStateOf("") }
-                        var uuidOrPassword by remember { mutableStateOf("") }
-                        var showPassword by remember { mutableStateOf(false) }
-                        var remoteProxy by remember { mutableStateOf("") }
-                        var customPayload by remember { mutableStateOf("") }
+
+                        // V2Ray specific state
+                        var v2rayCredential by remember { mutableStateOf("") }
                         var ssMethod by remember { mutableStateOf("aes-256-gcm") }
                         var security by remember { mutableStateOf(SecurityType.NONE) }
                         var transport by remember { mutableStateOf(TransportType.WS) }
-                        var hostHeader by remember { mutableStateOf("") }
-                        var sni by remember { mutableStateOf("") }
-                        var path by remember { mutableStateOf("/") }
-                        var serviceName by remember { mutableStateOf("") }
-                        var httpHeader by remember { mutableStateOf(false) }
-                        var allowInsecure by remember { mutableStateOf(true) }
+                        var v2rayPath by remember { mutableStateOf("/") }
+                        var v2raySni by remember { mutableStateOf("") }
 
-                        Text("Connection Mode / Protocol", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            V2RayProtocol.entries.forEach { proto ->
-                                FilterChip(
-                                    selected = protocol == proto,
-                                    onClick = {
-                                        protocol = proto
-                                        when (proto) {
-                                            V2RayProtocol.SSH_DIRECT, V2RayProtocol.SSH_PROXY -> {
-                                                if (port in setOf("80", "443", "8080", "8880")) port = "22"
-                                                security = SecurityType.NONE
-                                                transport = TransportType.TCP
-                                            }
-                                            V2RayProtocol.SSH_WS -> {
-                                                if (port == "22") port = "80"
+                        // SSH specific state
+                        var sshUsername by remember { mutableStateOf("") }
+                        var sshPassword by remember { mutableStateOf("") }
+                        var showSshPassword by remember { mutableStateOf(false) }
+                        var proxyHost by remember { mutableStateOf("") }
+                        var proxyPort by remember { mutableStateOf("8080") }
+                        var sshSni by remember { mutableStateOf("") }
+                        var sshUseTls by remember { mutableStateOf(false) }
+                        var customPayload by remember { mutableStateOf("") }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            // 1. Main Category Selector: V2Ray (Xray) | SSH Tunnel
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(BgDeepCarbon, RoundedCornerShape(14.dp))
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("V2Ray (Xray)", "SSH Tunnel").forEachIndexed { idx, title ->
+                                    val selected = serverCategory == idx
+                                    Button(
+                                        onClick = {
+                                            serverCategory = idx
+                                            if (idx == 0 && protocol.isSshMode) {
+                                                protocol = V2RayProtocol.VLESS
+                                                port = "80"
                                                 transport = TransportType.WS
+                                                security = SecurityType.NONE
+                                            } else if (idx == 1 && !protocol.isSshMode) {
+                                                protocol = V2RayProtocol.SSH_PROXY
+                                                port = "22"
+                                                sshUseTls = false
                                             }
-                                            else -> {}
-                                        }
-                                    },
-                                    label = { Text(proto.label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = NeonGreen.copy(alpha = 0.2f),
-                                        selectedLabelColor = NeonGreen
-                                    ),
-                                    modifier = Modifier.testTag("mode_chip_${proto.name.lowercase()}")
-                                )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (selected) NeonGreen else SurfaceDark,
+                                            contentColor = if (selected) BgDeepCarbon else TextSecondary
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag(if (idx == 0) "category_tab_v2ray" else "category_tab_ssh")
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
-                        }
 
-                        Text(
-                            text = if (protocol.isSshMode) "SSH / WebSocket Port Presets" else "Quick Port Preset (Non-TLS & TLS)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CyanAccent
-                        )
-                        val portOptions = if (protocol.isSshMode) {
-                            listOf("22", "80", "443", "8080", "8880", "2222")
-                        } else {
-                            listOf("80", "8080", "8880", "443", "8443", "2083")
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            portOptions.forEach { p ->
-                                FilterChip(
-                                    selected = port == p,
-                                    onClick = {
-                                        port = p
-                                        security = if (p in setOf("443", "8443", "2083")) {
+                            if (serverCategory == 0) {
+                                // ================= V2RAY (XRAY) =================
+                                val v2rayTypes = listOf(
+                                    V2RayProtocol.VLESS,
+                                    V2RayProtocol.VMESS,
+                                    V2RayProtocol.SHADOWSOCKS
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(SurfaceElevated, RoundedCornerShape(14.dp))
+                                        .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Protocol",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CyanAccent
+                                    )
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        v2rayTypes.forEach { proto ->
+                                            FilterChip(
+                                                selected = protocol == proto,
+                                                onClick = { protocol = proto },
+                                                label = { Text(proto.label) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = NeonGreen.copy(alpha = 0.22f),
+                                                    selectedLabelColor = NeonGreen
+                                                ),
+                                                modifier = Modifier.testTag("mode_chip_${proto.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = name,
+                                            onValueChange = { name = it },
+                                            label = { Text("Server Name") },
+                                            placeholder = { Text("SG VIP-80") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(2f)
+                                        )
+                                        OutlinedTextField(
+                                            value = country,
+                                            onValueChange = { country = it.uppercase().take(2) },
+                                            label = { Text("Flag") },
+                                            placeholder = { Text("SG") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = address,
+                                            onValueChange = { address = it },
+                                            label = { Text("Host / IP") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(2f)
+                                                .testTag("manual_address_input")
+                                        )
+                                        OutlinedTextField(
+                                            value = port,
+                                            onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                                            label = { Text("Port") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("manual_port_input")
+                                        )
+                                    }
+
+                                    OutlinedTextField(
+                                        value = v2rayCredential,
+                                        onValueChange = { v2rayCredential = it },
+                                        label = {
+                                            Text(if (protocol == V2RayProtocol.SHADOWSOCKS) "Password" else "UUID")
+                                        },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("manual_uuid_input")
+                                    )
+
+                                    if (protocol == V2RayProtocol.SHADOWSOCKS) {
+                                        OutlinedTextField(
+                                            value = ssMethod,
+                                            onValueChange = { ssMethod = it },
+                                            label = { Text("Cipher Method (e.g. aes-256-gcm)") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    Text(
+                                        text = "Network & TLS",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CyanAccent
+                                    )
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(TransportType.WS, TransportType.TCP, TransportType.GRPC).forEach { tr ->
+                                            FilterChip(
+                                                selected = transport == tr,
+                                                onClick = { transport = tr },
+                                                label = { Text(tr.label) }
+                                            )
+                                        }
+                                        FilterChip(
+                                            selected = security == SecurityType.TLS,
+                                            onClick = {
+                                                security = if (security == SecurityType.TLS) SecurityType.NONE else SecurityType.TLS
+                                            },
+                                            label = { Text("TLS") }
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = v2rayPath,
+                                            onValueChange = { v2rayPath = it },
+                                            label = { Text(if (transport == TransportType.GRPC) "Service Name" else "Path") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = v2raySni,
+                                            onValueChange = { v2raySni = it },
+                                            label = { Text("SNI") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("manual_sni_input")
+                                        )
+                                    }
+                                }
+                            } else {
+                                // ================= SSH TUNNEL =================
+                                val sshTypes = listOf(
+                                    V2RayProtocol.SSH_PROXY,
+                                    V2RayProtocol.SSH_WS,
+                                    V2RayProtocol.SSH_DIRECT
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(SurfaceElevated, RoundedCornerShape(14.dp))
+                                        .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "SSH Mode",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CyanAccent
+                                    )
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        sshTypes.forEach { proto ->
+                                            FilterChip(
+                                                selected = protocol == proto,
+                                                onClick = {
+                                                    protocol = proto
+                                                    when (proto) {
+                                                        V2RayProtocol.SSH_PROXY, V2RayProtocol.SSH_DIRECT -> {
+                                                            if (port in setOf("80", "443", "8080", "8880")) port = "22"
+                                                            sshUseTls = false
+                                                        }
+                                                        V2RayProtocol.SSH_WS -> {
+                                                            if (port == "22") port = "80"
+                                                        }
+                                                        else -> {}
+                                                    }
+                                                },
+                                                label = { Text(proto.label) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = NeonGreen.copy(alpha = 0.22f),
+                                                    selectedLabelColor = NeonGreen
+                                                ),
+                                                modifier = Modifier.testTag("mode_chip_${proto.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    // Server Name & Flag
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = name,
+                                            onValueChange = { name = it },
+                                            label = { Text("Server Name") },
+                                            placeholder = { Text("SG SSH Tunnel") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(2f)
+                                        )
+                                        OutlinedTextField(
+                                            value = country,
+                                            onValueChange = { country = it.uppercase().take(2) },
+                                            label = { Text("Flag") },
+                                            placeholder = { Text("SG") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    // Server Host / IP & SSH Port
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = address,
+                                            onValueChange = { address = it },
+                                            label = { Text("Server Host / IP") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(2f)
+                                                .testTag("manual_address_input")
+                                        )
+                                        OutlinedTextField(
+                                            value = port,
+                                            onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                                            label = { Text("SSH Port") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("manual_port_input")
+                                        )
+                                    }
+
+                                    // Quick SSH port presets
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("22", "80", "443", "8080", "8880").forEach { presetPort ->
+                                            FilterChip(
+                                                selected = port == presetPort,
+                                                onClick = {
+                                                    port = presetPort
+                                                    if (protocol == V2RayProtocol.SSH_WS) {
+                                                        sshUseTls = presetPort == "443"
+                                                    }
+                                                },
+                                                label = { Text(presetPort) }
+                                            )
+                                        }
+                                    }
+
+                                    // Username & Password
+                                    OutlinedTextField(
+                                        value = sshUsername,
+                                        onValueChange = { sshUsername = it },
+                                        label = { Text("Username") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("manual_ssh_username_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = sshPassword,
+                                        onValueChange = { sshPassword = it },
+                                        label = { Text("Password") },
+                                        visualTransformation = if (showSshPassword) {
+                                            VisualTransformation.None
+                                        } else {
+                                            PasswordVisualTransformation()
+                                        },
+                                        trailingIcon = {
+                                            IconButton(onClick = { showSshPassword = !showSshPassword }) {
+                                                Icon(
+                                                    imageVector = if (showSshPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                    contentDescription = "Toggle password visibility",
+                                                    tint = TextSecondary
+                                                )
+                                            }
+                                        },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("manual_uuid_input")
+                                    )
+
+                                    // Conditional: Remote HTTP Proxy (Host + Port) ONLY for "SSH + Proxy"
+                                    if (protocol == V2RayProtocol.SSH_PROXY) {
+                                        Text(
+                                            text = "Remote HTTP Proxy",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = CyanAccent
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            OutlinedTextField(
+                                                value = proxyHost,
+                                                onValueChange = { proxyHost = it },
+                                                label = { Text("Proxy Host / IP") },
+                                                placeholder = { Text("proxy.example.com") },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .weight(2f)
+                                                    .testTag("manual_remote_proxy_host_input")
+                                            )
+                                            OutlinedTextField(
+                                                value = proxyPort,
+                                                onValueChange = { proxyPort = it.filter(Char::isDigit).take(5) },
+                                                label = { Text("Port") },
+                                                placeholder = { Text("8080") },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("manual_remote_proxy_port_input")
+                                            )
+                                        }
+                                    }
+
+                                    // Conditional: SNI / Bug Host + WSS TLS ONLY for "SSH + WS/WSS"
+                                    if (protocol == V2RayProtocol.SSH_WS) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Enable WSS (SSL/TLS)",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = TextPrimary
+                                            )
+                                            Switch(
+                                                checked = sshUseTls,
+                                                onCheckedChange = { sshUseTls = it }
+                                            )
+                                        }
+                                        OutlinedTextField(
+                                            value = sshSni,
+                                            onValueChange = { sshSni = it },
+                                            label = { Text("SNI / Bug Host") },
+                                            placeholder = { Text("bug.example.com") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("manual_sni_input")
+                                        )
+                                    }
+
+                                    // Custom Payload (Multiline) + Side Shortcut Buttons
+                                    Text(
+                                        text = "Custom Payload",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CyanAccent
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        OutlinedTextField(
+                                            value = customPayload,
+                                            onValueChange = { customPayload = it },
+                                            label = { Text("HTTP Payload") },
+                                            placeholder = {
+                                                Text("CONNECT [host_port] [protocol][crlf]Host: [host][crlf][crlf]")
+                                            },
+                                            minLines = 5,
+                                            maxLines = 8,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("manual_custom_payload_input")
+                                        )
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.width(82.dp)
+                                        ) {
+                                            listOf("[crlf]", "[split]", "[host]", "[ua]").forEach { tag ->
+                                                OutlinedButton(
+                                                    onClick = { customPayload += tag },
+                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                                        horizontal = 6.dp,
+                                                        vertical = 4.dp
+                                                    ),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(34.dp)
+                                                ) {
+                                                    Text(
+                                                        text = tag,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = CyanAccent,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("[port]", "[host_port]", "[protocol]", "[instant_split]", "[delay_split]").forEach { extraTag ->
+                                            FilterChip(
+                                                selected = false,
+                                                onClick = { customPayload += extraTag },
+                                                label = { Text(extraTag, style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (serverCategory == 0) {
+                                        val isGrpc = transport == TransportType.GRPC
+                                        onAddManualServer(
+                                            name,
+                                            country,
+                                            protocol,
+                                            address,
+                                            port.toIntOrNull() ?: 80,
+                                            v2rayCredential,
+                                            ssMethod,
+                                            security,
+                                            transport,
+                                            v2raySni,
+                                            v2raySni,
+                                            if (isGrpc) "/" else v2rayPath.ifBlank { "/" },
+                                            if (isGrpc) v2rayPath.removePrefix("/") else "",
+                                            "none",
+                                            true,
+                                            "",
+                                            "",
+                                            ""
+                                        )
+                                    } else {
+                                        val effectiveProxy = if (protocol == V2RayProtocol.SSH_PROXY && proxyHost.isNotBlank()) {
+                                            "${proxyHost.trim()}:${proxyPort.trim().ifBlank { "8080" }}"
+                                        } else {
+                                            ""
+                                        }
+                                        val effectiveSni = if (protocol == V2RayProtocol.SSH_WS) sshSni.trim() else ""
+                                        val effectiveSec = if (protocol == V2RayProtocol.SSH_WS && sshUseTls) {
                                             SecurityType.TLS
                                         } else {
                                             SecurityType.NONE
                                         }
-                                    },
-                                    label = { Text(p) }
-                                )
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it },
-                                label = { Text("Server Name") },
-                                placeholder = { Text(if (protocol.isSshMode) "SG SSH-WS" else "SG VIP-80") },
-                                singleLine = true,
-                                modifier = Modifier.weight(2f)
-                            )
-                            OutlinedTextField(
-                                value = country,
-                                onValueChange = { country = it.uppercase().take(2) },
-                                label = { Text("Flag") },
-                                placeholder = { Text("SG") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = address,
-                                onValueChange = { address = it },
-                                label = { Text("Server Host / IP") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(2f)
-                                    .testTag("manual_address_input")
-                            )
-                            OutlinedTextField(
-                                value = port,
-                                onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                                label = { Text(if (protocol.isSshMode) "SSH Port" else "Port") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("manual_port_input")
-                            )
-                        }
-
-                        if (protocol.isSshMode) {
-                            OutlinedTextField(
-                                value = sshUsername,
-                                onValueChange = { sshUsername = it },
-                                label = { Text("SSH Username") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("manual_ssh_username_input")
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = uuidOrPassword,
-                            onValueChange = { uuidOrPassword = it },
-                            label = {
-                                Text(
-                                    when {
-                                        protocol.isSshMode -> "SSH Password"
-                                        protocol == V2RayProtocol.SHADOWSOCKS -> "Password"
-                                        else -> "UUID"
-                                    }
-                                )
-                            },
-                            visualTransformation = if (protocol.isSshMode && !showPassword) {
-                                PasswordVisualTransformation()
-                            } else {
-                                VisualTransformation.None
-                            },
-                            trailingIcon = {
-                                if (protocol.isSshMode) {
-                                    IconButton(onClick = { showPassword = !showPassword }) {
-                                        Icon(
-                                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = "Toggle password visibility",
-                                            tint = TextSecondary
+                                        onAddManualServer(
+                                            name,
+                                            country,
+                                            protocol,
+                                            address,
+                                            port.toIntOrNull() ?: if (protocol == V2RayProtocol.SSH_WS) 80 else 22,
+                                            sshPassword,
+                                            "aes-256-gcm",
+                                            effectiveSec,
+                                            if (protocol == V2RayProtocol.SSH_WS) TransportType.WS else TransportType.TCP,
+                                            effectiveSni,
+                                            effectiveSni,
+                                            "/",
+                                            "",
+                                            "none",
+                                            true,
+                                            sshUsername,
+                                            effectiveProxy,
+                                            customPayload
                                         )
                                     }
-                                }
-                            },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("manual_uuid_input")
-                        )
-
-                        if (protocol == V2RayProtocol.SSH_PROXY || protocol.isSshMode) {
-                            OutlinedTextField(
-                                value = remoteProxy,
-                                onValueChange = { remoteProxy = it },
-                                label = {
-                                    Text(
-                                        if (protocol == V2RayProtocol.SSH_PROXY) {
-                                            "Remote HTTP Proxy (IP:Port)"
-                                        } else {
-                                            "Remote HTTP Proxy (IP:Port, optional)"
-                                        }
-                                    )
+                                    onDismiss()
                                 },
-                                placeholder = { Text("proxy.example.com:8080") },
-                                singleLine = true,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NeonGreen,
+                                    contentColor = BgDeepCarbon
+                                ),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("manual_remote_proxy_input")
-                            )
-                        }
-
-                        if (protocol == V2RayProtocol.SHADOWSOCKS) {
-                            OutlinedTextField(
-                                value = ssMethod,
-                                onValueChange = { ssMethod = it },
-                                label = { Text("Cipher Method (e.g. aes-256-gcm, chacha20-ietf-poly1305)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        if (!protocol.isSshMode) {
-                            Text("Transport & Security", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TransportType.entries.forEach { tr ->
-                                    FilterChip(
-                                        selected = transport == tr,
-                                        onClick = { transport = tr },
-                                        label = { Text(tr.label) }
-                                    )
-                                }
-                                FilterChip(
-                                    selected = security == SecurityType.NONE,
-                                    onClick = { security = SecurityType.NONE },
-                                    label = { Text("Plain (No TLS)") }
-                                )
-                                FilterChip(
-                                    selected = security == SecurityType.TLS,
-                                    onClick = { security = SecurityType.TLS },
-                                    label = { Text("TLS") }
-                                )
-                                FilterChip(
-                                    selected = httpHeader,
-                                    onClick = { httpHeader = !httpHeader },
-                                    label = { Text("HTTP Header") }
-                                )
+                                    .height(50.dp)
+                                    .testTag("save_manual_server_button")
+                            ) {
+                                Text("Save Server Profile", fontWeight = FontWeight.Bold)
                             }
-                        } else {
-                            Text("TLS / WebSocket Encryption", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(
-                                    selected = security == SecurityType.NONE,
-                                    onClick = { security = SecurityType.NONE },
-                                    label = { Text("Plain (WS / HTTP)") }
-                                )
-                                FilterChip(
-                                    selected = security == SecurityType.TLS,
-                                    onClick = { security = SecurityType.TLS },
-                                    label = { Text("SSL / WSS (TLS)") }
-                                )
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = hostHeader,
-                                onValueChange = { hostHeader = it },
-                                label = { Text("Host Header") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = sni,
-                                onValueChange = { sni = it },
-                                label = { Text("SNI") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("manual_sni_input")
-                            )
-                        }
-
-                        if (!protocol.isSshMode) {
-                            OutlinedTextField(
-                                value = if (transport == TransportType.GRPC) serviceName else path,
-                                onValueChange = {
-                                    if (transport == TransportType.GRPC) serviceName = it else path = it
-                                },
-                                label = {
-                                    Text(if (transport == TransportType.GRPC) "gRPC serviceName" else "WebSocket / HTTP Path")
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        // Custom HTTP Payload Multiline Editor (available for SSH modes and HTTP header tuning)
-                        Text("Custom HTTP Payload (Tags & Packet Split)", style = MaterialTheme.typography.labelMedium, color = CyanAccent)
-                        OutlinedTextField(
-                            value = customPayload,
-                            onValueChange = { customPayload = it },
-                            label = { Text("Custom Payload") },
-                            placeholder = {
-                                Text("CONNECT / [protocol][crlf]Host: [host][crlf][crlf][split][crlf]PATCH / [protocol][crlf]Host:[host][crlf]Upgrade: websocket[crlf][crlf]")
-                            },
-                            minLines = 4,
-                            maxLines = 8,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("manual_custom_payload_input")
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
-                                "[crlf]",
-                                "[host]",
-                                "[port]",
-                                "[host_port]",
-                                "[ua]",
-                                "[protocol]",
-                                "[split]",
-                                "[instant_split]",
-                                "[delay_split]"
-                            ).forEach { tag ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { customPayload += tag },
-                                    label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
-                                )
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                customPayload =
-                                    "CONNECT / [protocol][crlf]Host: [host][crlf][crlf][split][crlf]PATCH / [protocol][crlf]Host:[host][crlf]Upgrade: websocket[crlf][crlf]"
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Insert Split WS/PATCH Sample Payload")
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Allow Insecure / Plain TLS (XRAY_VLESS_ALLOW_INSECURE=1)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                checked = allowInsecure,
-                                onCheckedChange = { allowInsecure = it }
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                onAddManualServer(
-                                    name,
-                                    country,
-                                    protocol,
-                                    address,
-                                    port.toIntOrNull() ?: if (protocol == V2RayProtocol.SSH_DIRECT) 22 else 80,
-                                    uuidOrPassword,
-                                    ssMethod,
-                                    security,
-                                    transport,
-                                    hostHeader,
-                                    sni,
-                                    path,
-                                    serviceName,
-                                    if (httpHeader) "http" else "none",
-                                    allowInsecure,
-                                    sshUsername,
-                                    remoteProxy,
-                                    customPayload
-                                )
-                                onDismiss()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NeonGreen,
-                                contentColor = BgDeepCarbon
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("save_manual_server_button")
-                        ) {
-                            Text("Save Server Profile", fontWeight = FontWeight.Bold)
                         }
                     }
 
