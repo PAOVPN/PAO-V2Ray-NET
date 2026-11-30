@@ -296,7 +296,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            val proxyParts = remoteProxy.trim().split(":")
+            val proxyParts = remoteProxy.trim()
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .trim('/')
+                .split(":")
             val proxyHost = proxyParts.firstOrNull()?.trim().orEmpty()
             val proxyPort = proxyParts.getOrNull(1)?.trim()?.toIntOrNull() ?: 8080
 

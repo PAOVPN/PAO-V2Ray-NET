@@ -334,7 +334,7 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("menu_import_config_file")
                             )
                             DropdownMenuItem(
-                                text = { Text("Add SSH / V2Ray / Custom Payload", color = TextPrimary) },
+                                text = { Text("Add / Import Server", color = TextPrimary) },
                                 onClick = {
                                     showOverflowMenu = false
                                     appToolsInitialTab = 1
