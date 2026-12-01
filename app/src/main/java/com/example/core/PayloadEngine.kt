@@ -6,13 +6,16 @@ import java.io.OutputStream
 import java.io.PushbackInputStream
 
 /**
- * Custom HTTP Payload Parser & Injection Engine.
+ * Custom HTTP Payload Parser & NetMod-compatible Multi-Request Injection Engine.
  *
- * Supported tags:
- * - Line breaks: [crlf], \r\n, [lf], [cr], [crlf*2]
- * - Variables: [host], [port], [host_port], [ssh], [sni], [ua], [protocol], [netData], [raw], [real_raw]
- * - Packet splitting & delay: [split], [instant_split], [delay_split]
- * - Arbitrary HTTP methods & headers: CONNECT, GET, POST, PATCH, CF-RAY, Upgrade: websocket, etc.
+ * Supported tags & escapes:
+ * - Escape sequences: literal `\r\n`, `\n`, `\r` -> real CRLF / LF / CR
+ * - Line breaks: `[crlf*2]`, `[crlf]`, `[lf]`, `[cr]`
+ * - Variables: `[host]`, `[port]`, `[host_port]`, `[ssh]`, `[sni]`, `[ua]`, `[protocol]`, `[netData]`, `[raw]`, `[real_raw]`
+ * - Packet splitting & delay: `[split]` (100ms), `[instant_split]` (0ms), `[delay_split]` (350ms)
+ * - Automatic multi-request splitting when multiple HTTP requests separated by `\r\n\r\n` appear in one payload
+ * - Multi-response reading: handles initial 400 / 200 responses (including Content-Length / chunked bodies)
+ *   before the final 101 Switching Protocols / 200 OK upgrade response, then hands the PushbackInputStream to SSH.
  */
 object PayloadEngine {
 
@@ -21,7 +24,7 @@ object PayloadEngine {
             override fun equals(other: Any?): Boolean =
                 other is Send && bytes.contentEquals(other.bytes)
 
-            override fun hashCode(): Int = bytes.contentHashCode()
+            override fun hashCode(): Int = bytes.hashCode()
         }
 
         data class Split(val delayMs: Long) : PayloadStep
@@ -43,9 +46,10 @@ object PayloadEngine {
     )
 
     const val DEFAULT_UA =
-        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     private val splitRegex = Regex("""(?i)\[(instant_split|delay_split|split)]""")
+    private val multiTerminatorRegex = Regex("""(?:\r\n){2,}""")
 
     fun parseSteps(template: String, context: PayloadContext): List<PayloadStep> {
         if (template.isBlank()) return emptyList()
@@ -56,14 +60,12 @@ object PayloadEngine {
             val chunk = template.substring(cursor, match.range.first)
             if (chunk.isNotEmpty()) {
                 val expanded = expandTags(chunk, context)
-                if (expanded.isNotEmpty()) {
-                    steps.add(PayloadStep.Send(expanded.toByteArray(Charsets.ISO_8859_1)))
-                }
+                appendSplitRequests(expanded, steps)
             }
             val delayMs = when (match.groupValues[1].lowercase()) {
                 "instant_split" -> 0L
                 "delay_split" -> 350L
-                else -> 60L
+                else -> 100L
             }
             steps.add(PayloadStep.Split(delayMs))
             cursor = match.range.last + 1
@@ -71,11 +73,61 @@ object PayloadEngine {
         if (cursor < template.length) {
             val tail = template.substring(cursor)
             val expandedTail = expandTags(tail, context)
-            if (expandedTail.isNotEmpty()) {
-                steps.add(PayloadStep.Send(expandedTail.toByteArray(Charsets.ISO_8859_1)))
-            }
+            appendSplitRequests(expandedTail, steps)
         }
         return steps
+    }
+
+    /**
+     * Splits a single expanded chunk into separate HTTP request sends whenever `\r\n\r\n`
+     * separates consecutive requests (e.g. `CONNECT ...\r\n\r\nPATCH ...\r\n\r\n`),
+     * so each HTTP request is written and flushed individually to the socket.
+     */
+    private fun appendSplitRequests(expanded: String, outSteps: MutableList<PayloadStep>) {
+        if (expanded.isEmpty()) return
+
+        var start = 0
+        val matches = multiTerminatorRegex.findAll(expanded).toList()
+        for ((idx, match) in matches.withIndex()) {
+            val endOfRequest = match.range.last + 1
+            val remainingAfter = expanded.substring(endOfRequest)
+            if (remainingAfter.isNotBlank() && idx < matches.lastIndex) {
+                // There is another request after this \r\n\r\n boundary -> send this request separately
+                val reqPart = expanded.substring(start, endOfRequest)
+                if (reqPart.isNotEmpty()) {
+                    outSteps.add(PayloadStep.Send(reqPart.toByteArray(Charsets.ISO_8859_1)))
+                    outSteps.add(PayloadStep.Split(100L))
+                }
+                start = endOfRequest
+            } else if (remainingAfter.isNotBlank() && idx == matches.lastIndex) {
+                // Only one separator found in middle of chunk, followed by a second request without trailing \r\n\r\n yet
+                val reqPart = expanded.substring(start, endOfRequest)
+                if (reqPart.isNotEmpty()) {
+                    outSteps.add(PayloadStep.Send(reqPart.toByteArray(Charsets.ISO_8859_1)))
+                    outSteps.add(PayloadStep.Split(100L))
+                }
+                start = endOfRequest
+            }
+        }
+        if (start < expanded.length) {
+            val tail = expanded.substring(start)
+            if (tail.isNotEmpty()) {
+                outSteps.add(PayloadStep.Send(tail.toByteArray(Charsets.ISO_8859_1)))
+            }
+        }
+    }
+
+    fun countExpectedResponses(steps: List<PayloadStep>): Int {
+        val fullPayload = buildString {
+            steps.forEach { step ->
+                if (step is PayloadStep.Send) {
+                    append(String(step.bytes, Charsets.ISO_8859_1))
+                }
+            }
+        }
+        if (fullPayload.isBlank()) return 0
+        val terminators = multiTerminatorRegex.findAll(fullPayload).count()
+        return terminators.coerceAtLeast(1)
     }
 
     fun expandTags(rawChunk: String, context: PayloadContext): String {
@@ -128,12 +180,14 @@ object PayloadEngine {
     }
 
     /**
-     * Executes custom HTTP payload injection (with packet splitting & delays) on [outputStream],
-     * then inspects the server response on a [PushbackInputStream] wrapper over [inputStream].
+     * Executes custom HTTP payload injection (with `[split]` delays and automatic multi-request splitting)
+     * on [outputStream], then reads one or more HTTP responses on a [PushbackInputStream] wrapper over [inputStream].
      *
-     * - If the remote server responds with `HTTP/...`, reads until `\r\n\r\n` and validates 1xx/2xx status.
-     * - If the remote server responds directly with `SSH-2.0-...` (e.g. Direct SSH), pushes the
-     *   peeked bytes back so the SSH transport reads the complete banner.
+     * For Double/Multi-Request payloads (e.g. `CONNECT` + `CF-RAY` / `PATCH` WebSocket Upgrade):
+     * - Does NOT abort on an initial `400 Bad Request` or intermediate `200` response.
+     * - Drains any `Content-Length` / `chunked` body of intermediate responses.
+     * - Continues reading until a `101 Switching Protocols` or subsequent `200 OK` upgrade response
+     *   header block ends (`\r\n\r\n`), leaving [PushbackInputStream] aligned at `SSH-2.0-...`.
      */
     fun injectAndAwaitUpgrade(
         outputStream: OutputStream,
@@ -142,6 +196,8 @@ object PayloadEngine {
         context: PayloadContext
     ): InjectionResult {
         val steps = parseSteps(template, context)
+        val expectedResponses = countExpectedResponses(steps)
+
         for (step in steps) {
             when (step) {
                 is PayloadStep.Send -> {
@@ -157,41 +213,225 @@ object PayloadEngine {
             }
         }
 
-        val pushback = PushbackInputStream(inputStream, 4096)
-        val probeBuf = ByteArray(8)
-        val peeked = pushback.read(probeBuf)
-        if (peeked <= 0) {
-            throw IllegalStateException("Remote endpoint closed connection during payload handshake")
-        }
-        val prefix = String(probeBuf, 0, peeked, Charsets.ISO_8859_1)
-        pushback.unread(probeBuf, 0, peeked)
+        val pushback = PushbackInputStream(inputStream, 8192)
+        var responsesRead = 0
+        var lastSuccess: InjectionResult? = null
+        var lastRejectedStatus: Int? = null
+        val maxAttempts = (expectedResponses + 2).coerceIn(2, 6)
 
-        if (!prefix.startsWith("HTTP/", ignoreCase = true)) {
-            // Direct SSH banner or raw binary stream already ready
-            return InjectionResult(
-                statusCode = null,
-                statusLine = "Direct Stream",
-                bufferedInput = pushback
-            )
+        while (responsesRead < maxAttempts) {
+            skipLeadingCrLf(pushback)
+            val marker = peekPrefix(pushback, 8)
+            if (marker.isEmpty()) {
+                if (lastSuccess != null) return lastSuccess
+                throw IllegalStateException(
+                    lastRejectedStatus?.let { "HTTP handshake rejected (status $it)" }
+                        ?: "Remote endpoint closed connection during payload handshake"
+                )
+            }
+
+            if (marker.startsWith("SSH-", ignoreCase = true)) {
+                return lastSuccess ?: InjectionResult(
+                    statusCode = null,
+                    statusLine = "Direct Stream",
+                    bufferedInput = pushback
+                )
+            }
+
+            if (!marker.startsWith("HTTP/", ignoreCase = true)) {
+                // Could be an un-framed HTML error body before the 2nd HTTP response or direct stream
+                if (responsesRead == 0 && expectedResponses <= 1) {
+                    return InjectionResult(
+                        statusCode = null,
+                        statusLine = "Direct Stream",
+                        bufferedInput = pushback
+                    )
+                }
+                val foundNext = advanceToHttpOrSshMarker(pushback)
+                if (!foundNext) {
+                    if (lastSuccess != null) return lastSuccess
+                    throw IllegalStateException(
+                        lastRejectedStatus?.let { "HTTP handshake rejected (status $it)" }
+                            ?: "Unexpected response stream during payload handshake"
+                    )
+                }
+                val afterBodyMarker = peekPrefix(pushback, 8)
+                if (afterBodyMarker.startsWith("SSH-", ignoreCase = true)) {
+                    return lastSuccess ?: InjectionResult(
+                        statusCode = null,
+                        statusLine = "Direct Stream",
+                        bufferedInput = pushback
+                    )
+                }
+            }
+
+            val headerText = readHttpHeaderBlock(pushback)
+            val statusLine = headerText.lineSequence().firstOrNull()?.trim().orEmpty()
+            val statusCode = Regex("""^HTTP/\S+\s+(\d{3})""")
+                .find(statusLine)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+
+            responsesRead++
+
+            // 101 Switching Protocols immediately upgrades the socket to WebSocket / SSH
+            if (statusCode == 101) {
+                return InjectionResult(
+                    statusCode = 101,
+                    statusLine = statusLine,
+                    bufferedInput = pushback
+                )
+            }
+
+            if (statusCode != null && statusCode in 200..299) {
+                val candidate = InjectionResult(
+                    statusCode = statusCode,
+                    statusLine = statusLine,
+                    bufferedInput = pushback
+                )
+                lastSuccess = candidate
+
+                // Drain HTTP body only if Content-Length / chunked was explicitly sent before a 2nd response
+                drainHttpBodyIfFramed(headerText, pushback)
+
+                if (responsesRead >= expectedResponses) {
+                    // Check if another HTTP response is already buffered before returning 200
+                    if (pushback.available() > 0 && peekPrefix(pushback, 5).startsWith("HTTP/", ignoreCase = true)) {
+                        continue
+                    }
+                    return candidate
+                }
+                continue
+            }
+
+            // Initial/intermediate 4xx/5xx (e.g. 400 Bad Request from first decoy/CONNECT request)
+            if (statusCode != null && statusCode >= 400) {
+                lastRejectedStatus = statusCode
+                drainHttpBodyIfFramed(headerText, pushback)
+
+                if (responsesRead < expectedResponses) {
+                    continue
+                }
+                // Even if expectedResponses == 1, check if a pipelined 2nd HTTP response is already in buffer
+                if (pushback.available() > 0 && peekPrefix(pushback, 5).startsWith("HTTP/", ignoreCase = true)) {
+                    continue
+                }
+                break
+            }
+
+            // 1xx (other than 101) or 3xx intermediate status: drain and keep reading
+            drainHttpBodyIfFramed(headerText, pushback)
         }
 
-        val headerText = readHttpHeaderBlock(pushback)
-        val statusLine = headerText.lineSequence().firstOrNull()?.trim().orEmpty()
-        val statusCode = Regex("""^HTTP/\S+\s+(\d{3})""")
-            .find(statusLine)
+        if (lastSuccess != null) {
+            return lastSuccess
+        }
+        throw IllegalStateException("HTTP handshake rejected (status ${lastRejectedStatus ?: "unknown"})")
+    }
+
+    private fun peekPrefix(pushback: PushbackInputStream, len: Int): String {
+        val buf = ByteArray(len)
+        val n = pushback.read(buf)
+        if (n <= 0) return ""
+        pushback.unread(buf, 0, n)
+        return String(buf, 0, n, Charsets.ISO_8859_1)
+    }
+
+    private fun skipLeadingCrLf(pushback: PushbackInputStream) {
+        while (true) {
+            val b = pushback.read()
+            if (b < 0) return
+            if (b != '\r'.code && b != '\n'.code) {
+                pushback.unread(b)
+                return
+            }
+        }
+    }
+
+    private fun drainHttpBodyIfFramed(headerText: String, pushback: PushbackInputStream) {
+        val contentLength = Regex("""(?im)^Content-Length:\s*(\d+)\s*$""")
+            .find(headerText)
             ?.groupValues
             ?.getOrNull(1)
             ?.toIntOrNull()
 
-        if (statusCode != null && statusCode >= 400) {
-            throw IllegalStateException("HTTP handshake rejected (status $statusCode)")
+        if (contentLength != null && contentLength > 0) {
+            var remaining = contentLength
+            val discardBuf = ByteArray(minOf(remaining, 4096))
+            while (remaining > 0) {
+                val read = pushback.read(discardBuf, 0, minOf(remaining, discardBuf.size))
+                if (read <= 0) break
+                remaining -= read
+            }
+            return
         }
 
-        return InjectionResult(
-            statusCode = statusCode,
-            statusLine = statusLine,
-            bufferedInput = pushback
-        )
+        val isChunked = Regex("""(?im)^Transfer-Encoding:\s*.*chunked""")
+            .containsMatchIn(headerText)
+        if (isChunked) {
+            drainChunkedBody(pushback)
+        }
+    }
+
+    private fun drainChunkedBody(pushback: PushbackInputStream) {
+        while (true) {
+            val sizeLine = readAsciiLine(pushback) ?: return
+            val chunkSize = sizeLine.substringBefore(';').trim().toIntOrNull(16) ?: return
+            if (chunkSize == 0) {
+                // Consume trailing CRLF / optional trailers until empty line
+                while (true) {
+                    val trailer = readAsciiLine(pushback) ?: break
+                    if (trailer.isEmpty()) break
+                }
+                return
+            }
+            var remaining = chunkSize + 2 // include trailing CRLF
+            val discardBuf = ByteArray(minOf(remaining, 4096))
+            while (remaining > 0) {
+                val read = pushback.read(discardBuf, 0, minOf(remaining, discardBuf.size))
+                if (read <= 0) return
+                remaining -= read
+            }
+        }
+    }
+
+    private fun advanceToHttpOrSshMarker(pushback: PushbackInputStream): Boolean {
+        val window = StringBuilder()
+        var scanned = 0
+        while (scanned < 16_384) {
+            val b = pushback.read()
+            if (b < 0) return false
+            scanned++
+            window.append(b.toChar())
+            if (window.length > 16) {
+                window.deleteCharAt(0)
+            }
+            val current = window.toString()
+            if (current.endsWith("HTTP/1.", ignoreCase = true) ||
+                current.endsWith("HTTP/2", ignoreCase = true)
+            ) {
+                val marker = if (current.endsWith("HTTP/1.", ignoreCase = true)) "HTTP/1." else "HTTP/2"
+                pushback.unread(marker.toByteArray(Charsets.ISO_8859_1))
+                return true
+            }
+            if (current.endsWith("SSH-2.0-", ignoreCase = true)) {
+                pushback.unread("SSH-2.0-".toByteArray(Charsets.ISO_8859_1))
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun readAsciiLine(input: InputStream): String? {
+        val baos = ByteArrayOutputStream(128)
+        while (baos.size() < 4096) {
+            val b = input.read()
+            if (b < 0) return if (baos.size() == 0) null else baos.toString(Charsets.ISO_8859_1.name())
+            if (b == '\n'.code) break
+            if (b != '\r'.code) baos.write(b)
+        }
+        return baos.toString(Charsets.ISO_8859_1.name())
     }
 
     private fun readHttpHeaderBlock(input: InputStream): String {

@@ -137,7 +137,7 @@ class ExampleUnitTest {
         assertEquals("CONNECT / HTTP/1.1\r\nHost: example.com\r\n\r\n", part1)
 
         val split = steps[1] as PayloadEngine.PayloadStep.Split
-        assertEquals(60L, split.delayMs)
+        assertEquals(100L, split.delayMs)
 
         val part2 = String((steps[2] as PayloadEngine.PayloadStep.Send).bytes, Charsets.ISO_8859_1)
         assertTrue(part2.startsWith("\r\nPATCH / HTTP/1.2\r\n"))
@@ -283,5 +283,91 @@ class ExampleUnitTest {
         val eff443 = XrayConfigBuilder.resolveEndpoint(base.copy(port = 443), null, globalAllowVlessInsecure = true)
         assertEquals(443, eff443.port)
         assertEquals(SecurityType.TLS, eff443.security)
+    }
+
+    @Test
+    fun `netmod double-request payload auto-splits and survives initial 400 before 101 ssh banner`() {
+        val doublePayload =
+            "CONNECT [host_port] [protocol][crlf]Host: bug.example.com[crlf][crlf]" +
+                "PATCH / [protocol][crlf]Host: [host][crlf]CF-RAY: 12345[crlf]User-Agent: [ua][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"
+        val ctx = PayloadEngine.PayloadContext(
+            targetHost = "127.0.0.1",
+            targetPort = 80
+        )
+        val steps = PayloadEngine.parseSteps(doublePayload, ctx)
+        assertEquals(3, steps.size)
+        assertEquals(100L, (steps[1] as PayloadEngine.PayloadStep.Split).delayMs)
+        assertEquals(2, PayloadEngine.countExpectedResponses(steps))
+        val part2 = String((steps[2] as PayloadEngine.PayloadStep.Send).bytes, Charsets.ISO_8859_1)
+        assertTrue(part2.contains("User-Agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"))
+
+        val serverSocket = ServerSocket(0)
+        val port = serverSocket.localPort
+        val html400Body = "<html><body>400 Bad Request</body></html>"
+        val serverThread = Thread {
+            serverSocket.accept().use { client ->
+                val inp = client.getInputStream()
+                val buf = ByteArray(4096)
+                // Read first request
+                inp.read(buf)
+                // Respond with 400 Bad Request + Content-Length body (Cloudflare/CDN style)
+                val resp1 = "HTTP/1.1 400 Bad Request\r\nServer: cloudflare\r\nContent-Length: ${html400Body.length}\r\n\r\n$html400Body"
+                client.getOutputStream().write(resp1.toByteArray(Charsets.ISO_8859_1))
+                client.getOutputStream().flush()
+                // Read second request
+                inp.read(buf)
+                // Respond with 101 Switching Protocols + SSH banner
+                val resp2 = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nSSH-2.0-OpenSSH_9.6\r\n"
+                client.getOutputStream().write(resp2.toByteArray(Charsets.ISO_8859_1))
+                client.getOutputStream().flush()
+            }
+            serverSocket.close()
+        }.apply { start() }
+
+        Socket("127.0.0.1", port).use { sock ->
+            val result = PayloadEngine.injectAndAwaitUpgrade(
+                outputStream = sock.getOutputStream(),
+                inputStream = sock.getInputStream(),
+                template = doublePayload,
+                context = PayloadEngine.PayloadContext("127.0.0.1", port)
+            )
+            assertEquals(101, result.statusCode)
+            val banner = result.bufferedInput.bufferedReader().readLine()
+            assertEquals("SSH-2.0-OpenSSH_9.6", banner)
+        }
+        serverThread.join(2500)
+    }
+
+    @Test
+    fun `double-request payload accepts 200 then 200 response before ssh banner`() {
+        val payload = "CONNECT [host_port] [protocol][crlf][crlf][split]GET / [protocol][crlf]Host: [host][crlf][crlf]"
+        val serverSocket = ServerSocket(0)
+        val port = serverSocket.localPort
+        val serverThread = Thread {
+            serverSocket.accept().use { client ->
+                val inp = client.getInputStream()
+                val buf = ByteArray(2048)
+                inp.read(buf)
+                client.getOutputStream().write("HTTP/1.1 200 Connection established\r\nContent-Length: 2\r\n\r\nOK".toByteArray(Charsets.ISO_8859_1))
+                client.getOutputStream().flush()
+                inp.read(buf)
+                client.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\nSSH-2.0-Dropbear_2024\r\n".toByteArray(Charsets.ISO_8859_1))
+                client.getOutputStream().flush()
+            }
+            serverSocket.close()
+        }.apply { start() }
+
+        Socket("127.0.0.1", port).use { sock ->
+            val result = PayloadEngine.injectAndAwaitUpgrade(
+                outputStream = sock.getOutputStream(),
+                inputStream = sock.getInputStream(),
+                template = payload,
+                context = PayloadEngine.PayloadContext("127.0.0.1", port)
+            )
+            assertEquals(200, result.statusCode)
+            val banner = result.bufferedInput.bufferedReader().readLine()
+            assertEquals("SSH-2.0-Dropbear_2024", banner)
+        }
+        serverThread.join(2500)
     }
 }

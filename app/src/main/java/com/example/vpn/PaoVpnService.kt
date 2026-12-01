@@ -291,6 +291,7 @@ class PaoVpnService : VpnService() {
 
         val tcpSocket = Socket()
         protect(tcpSocket)
+        tcpSocket.tcpNoDelay = true
         tcpSocket.soTimeout = 10_000
         tcpSocket.connect(InetSocketAddress(connectHost, connectPort), 8_000)
 
