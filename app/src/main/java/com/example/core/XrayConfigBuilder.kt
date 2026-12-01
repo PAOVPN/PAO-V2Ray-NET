@@ -202,7 +202,7 @@ object XrayConfigBuilder {
                 }))
             }
 
-            V2RayProtocol.SSH_PROXY, V2RayProtocol.SSH_WS, V2RayProtocol.SSH_DIRECT -> JSONObject().apply {
+            V2RayProtocol.SSH_PROXY, V2RayProtocol.SSH_WS, V2RayProtocol.SSH_DIRECT, V2RayProtocol.SSH_SLOWDNS -> JSONObject().apply {
                 put("address", addr)
                 put("port", eff.port)
                 put("user", if (secret == "***LOCKED_CREDENTIAL***") "***LOCKED_USER***" else server.sshUsername)
@@ -293,6 +293,7 @@ object XrayConfigBuilder {
                 V2RayProtocol.SSH_PROXY -> "ssh-proxy"
                 V2RayProtocol.SSH_WS -> "ssh-ws"
                 V2RayProtocol.SSH_DIRECT -> "ssh-direct"
+                V2RayProtocol.SSH_SLOWDNS -> "ssh-slowdns"
             })
             put("settings", settings)
             put("streamSettings", streamSettings)

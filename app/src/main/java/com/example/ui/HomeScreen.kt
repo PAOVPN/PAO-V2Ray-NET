@@ -134,7 +134,7 @@ fun HomeScreen(
     onAddManualServer: (
         String, String, V2RayProtocol, String, Int, String, String,
         SecurityType, TransportType, String, String, String, String, String, Boolean,
-        String, String, String
+        String, String, String, String, String, String
     ) -> Unit,
     onAddCustomPayload: (
         String, String, Int?, TransportType?, SecurityType?, String, String, String, String

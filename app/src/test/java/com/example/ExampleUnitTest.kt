@@ -229,4 +229,59 @@ class ExampleUnitTest {
         assertFalse(scrubbed.contains("sni.carrier.example"))
         assertFalse(scrubbed.contains("CONNECT"))
     }
+
+    @Test
+    fun `locked prefix supports paovpn and paolock and slowdns sanitizeLog scrubs dns fields`() {
+        assertTrue(ConfigCrypto.isLockedUri("paovpn://v1:abc123"))
+        assertTrue(ConfigCrypto.isLockedUri("paolock://abc123"))
+        assertFalse(ConfigCrypto.isLockedUri("vless://1111@host:443"))
+
+        val slowDnsServer = ServerProfile(
+            name = "SG-SlowDNS",
+            countryCode = "SG",
+            protocol = V2RayProtocol.SSH_SLOWDNS,
+            address = "198.51.100.99",
+            port = 22,
+            uuidOrPassword = "SlowDnsPassword88",
+            sshUsername = "dnstt_user",
+            dnsServer = "9.9.9.9",
+            dnsttNameserver = "ns1.secret-tunnel.example",
+            dnsttPublicKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        )
+        val raw = "Starting SlowDNS dns=9.9.9.9 ns=ns1.secret-tunnel.example " +
+            "key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef " +
+            "user=dnstt_user pass=SlowDnsPassword88 host=198.51.100.99"
+        val cleaned = ConfigCrypto.sanitizeLog(raw, slowDnsServer)
+        assertFalse(cleaned.contains("9.9.9.9"))
+        assertFalse(cleaned.contains("ns1.secret-tunnel.example"))
+        assertFalse(cleaned.contains("0123456789abcdef"))
+        assertFalse(cleaned.contains("dnstt_user"))
+        assertFalse(cleaned.contains("SlowDnsPassword88"))
+        assertFalse(cleaned.contains("198.51.100.99"))
+    }
+
+    @Test
+    fun `websocket ports 2052 and 2086 resolve to plain security while 443 resolves to tls`() {
+        val base = ServerProfile(
+            name = "SG-WS",
+            countryCode = "SG",
+            protocol = V2RayProtocol.VLESS,
+            address = "edge.example.com",
+            port = 2052,
+            uuidOrPassword = "11111111-2222-3333-4444-555555555555",
+            security = SecurityType.TLS,
+            transport = TransportType.WS
+        )
+        val eff2052 = XrayConfigBuilder.resolveEndpoint(base, null, globalAllowVlessInsecure = true)
+        assertEquals(2052, eff2052.port)
+        assertEquals(SecurityType.NONE, eff2052.security)
+
+        val eff2086 = XrayConfigBuilder.resolveEndpoint(base.copy(port = 2086), null, globalAllowVlessInsecure = true)
+        assertEquals(2086, eff2086.port)
+        assertEquals(SecurityType.NONE, eff2086.security)
+
+        val eff443 = XrayConfigBuilder.resolveEndpoint(base.copy(port = 443), null, globalAllowVlessInsecure = true)
+        assertEquals(443, eff443.port)
+        assertEquals(SecurityType.TLS, eff443.security)
+    }
 }

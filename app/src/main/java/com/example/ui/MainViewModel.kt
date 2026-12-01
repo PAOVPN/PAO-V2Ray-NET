@@ -280,7 +280,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         allowInsecure: Boolean,
         sshUsername: String = "",
         remoteProxy: String = "",
-        customPayload: String = ""
+        customPayload: String = "",
+        dnsServer: String = "",
+        dnsttNameserver: String = "",
+        dnsttPublicKey: String = ""
     ) {
         viewModelScope.launch {
             if (address.isBlank()) {
@@ -289,6 +292,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (protocol.isSshMode && (sshUsername.isBlank() || uuidOrPassword.isBlank())) {
                 _events.emit(UiEvent.ShowMessage("SSH Username and Password are required.", isError = true))
+                return@launch
+            }
+            if (protocol == V2RayProtocol.SSH_SLOWDNS &&
+                (dnsttNameserver.isBlank() || dnsttPublicKey.isBlank())
+            ) {
+                _events.emit(UiEvent.ShowMessage("SlowDNS Nameserver and Public Key are required.", isError = true))
                 return@launch
             }
             if (!protocol.isSshMode && uuidOrPassword.isBlank()) {
@@ -325,6 +334,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 remoteProxyHost = proxyHost,
                 remoteProxyPort = proxyPort,
                 customPayload = customPayload.trim(),
+                dnsServer = dnsServer.trim(),
+                dnsttNameserver = dnsttNameserver.trim(),
+                dnsttPublicKey = dnsttPublicKey.trim(),
                 sourceTag = "Manual"
             )
             val updated = serversFlow.value + profile

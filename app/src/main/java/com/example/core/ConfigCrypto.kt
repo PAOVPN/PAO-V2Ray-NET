@@ -17,12 +17,18 @@ import javax.crypto.spec.SecretKeySpec
 object ConfigCrypto {
 
     private const val PREFIX = "paovpn://v1:"
+    private const val ALT_PREFIX_V1 = "paolock://v1:"
+    private const val ALT_PREFIX = "paolock://"
     private const val SALT_LEN = 16
     private const val IV_LEN = 12
     private const val TAG_BITS = 128
     private const val ITERATIONS = 10_000
 
-    fun isLockedUri(input: String): Boolean = input.trim().startsWith(PREFIX, ignoreCase = true)
+    fun isLockedUri(input: String): Boolean {
+        val trimmed = input.trim()
+        return trimmed.startsWith(PREFIX, ignoreCase = true) ||
+            trimmed.startsWith(ALT_PREFIX, ignoreCase = true)
+    }
 
     fun encryptServer(
         server: ServerProfile,
@@ -41,10 +47,12 @@ object ConfigCrypto {
         passphrase: String = ""
     ): ServerProfile {
         val trimmed = lockedUri.trim()
-        require(trimmed.startsWith(PREFIX, ignoreCase = true)) {
-            "Invalid locked config prefix. Expected paovpn://v1:"
-        }
-        val b64 = trimmed.substring(PREFIX.length).trim()
+        val b64 = when {
+            trimmed.startsWith(PREFIX, ignoreCase = true) -> trimmed.substring(PREFIX.length)
+            trimmed.startsWith(ALT_PREFIX_V1, ignoreCase = true) -> trimmed.substring(ALT_PREFIX_V1.length)
+            trimmed.startsWith(ALT_PREFIX, ignoreCase = true) -> trimmed.substring(ALT_PREFIX.length)
+            else -> throw IllegalArgumentException("Invalid locked config prefix. Expected paovpn://v1: or paolock://")
+        }.trim()
         val raw = Base64.decode(b64, Base64.URL_SAFE or Base64.NO_WRAP)
         val secret = passphrase.ifBlank { NativeKeyBridge.getMasterKey() }
         val plainBytes = decryptBytes(raw, secret)
@@ -115,6 +123,9 @@ object ConfigCrypto {
         put("remoteProxyHost", server.remoteProxyHost)
         put("remoteProxyPort", server.remoteProxyPort)
         put("customPayload", server.customPayload)
+        put("dnsServer", server.dnsServer)
+        put("dnsttNameserver", server.dnsttNameserver)
+        put("dnsttPublicKey", server.dnsttPublicKey)
         put("isLocked", server.isLocked)
         put("sourceTag", server.sourceTag)
         put("networkLabel", server.networkLabel)
@@ -167,6 +178,9 @@ object ConfigCrypto {
             remoteProxyHost = json.optString("remoteProxyHost", ""),
             remoteProxyPort = json.optInt("remoteProxyPort", 8080),
             customPayload = json.optString("customPayload", ""),
+            dnsServer = json.optString("dnsServer", ""),
+            dnsttNameserver = json.optString("dnsttNameserver", ""),
+            dnsttPublicKey = json.optString("dnsttPublicKey", ""),
             isLocked = json.optBoolean("isLocked", false),
             lockOptions = lockOptions,
             sourceTag = json.optString("sourceTag", "Imported"),
@@ -223,6 +237,15 @@ object ConfigCrypto {
             }
             if (server.sni.isNotBlank()) {
                 out = out.replace(server.sni, "•••", ignoreCase = true)
+            }
+            if (server.dnsServer.isNotBlank()) {
+                out = out.replace(server.dnsServer, "•••", ignoreCase = true)
+            }
+            if (server.dnsttNameserver.isNotBlank()) {
+                out = out.replace(server.dnsttNameserver, "•••", ignoreCase = true)
+            }
+            if (server.dnsttPublicKey.isNotBlank()) {
+                out = out.replace(server.dnsttPublicKey, "•••", ignoreCase = true)
             }
             out = out.replace(Regex("\\b${server.port}\\b"), "•••")
         }

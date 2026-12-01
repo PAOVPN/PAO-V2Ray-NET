@@ -252,6 +252,9 @@ object V2RayUriParser {
         val sni = uri.getQueryParameter("sni").orEmpty()
         val hostHeader = uri.getQueryParameter("host").orEmpty()
         val payload = uri.getQueryParameter("payload")?.let { urlDecode(it) }.orEmpty()
+        val dnsServer = uri.getQueryParameter("dns").orEmpty()
+        val nsDomain = uri.getQueryParameter("ns").orEmpty()
+        val pubKey = uri.getQueryParameter("pubkey").orEmpty()
         val securityParam = uri.getQueryParameter("security")?.lowercase()
         val remark = uri.fragment?.let { urlDecode(it) }?.ifBlank { null } ?: "SSH-$host"
 
@@ -262,6 +265,7 @@ object V2RayUriParser {
         }
 
         val protocol = when {
+            modeParam == "slowdns" || modeParam == "dnstt" || nsDomain.isNotBlank() -> V2RayProtocol.SSH_SLOWDNS
             modeParam == "ws" || modeParam == "wss" || modeParam == "ssh_ws" -> V2RayProtocol.SSH_WS
             modeParam == "proxy" || modeParam == "ssh_proxy" || proxyHost.isNotBlank() -> V2RayProtocol.SSH_PROXY
             else -> V2RayProtocol.SSH_DIRECT
@@ -282,6 +286,9 @@ object V2RayUriParser {
             remoteProxyHost = proxyHost,
             remoteProxyPort = proxyPort,
             customPayload = payload,
+            dnsServer = dnsServer,
+            dnsttNameserver = nsDomain,
+            dnsttPublicKey = pubKey,
             security = security,
             transport = if (protocol == V2RayProtocol.SSH_WS) TransportType.WS else TransportType.TCP,
             sni = sni,
@@ -339,12 +346,13 @@ object V2RayUriParser {
                 )
                 "ss://$creds@${formatHost(server.address)}:${server.port}#${urlEncode(server.name)}"
             }
-            V2RayProtocol.SSH_PROXY, V2RayProtocol.SSH_WS, V2RayProtocol.SSH_DIRECT -> {
+            V2RayProtocol.SSH_PROXY, V2RayProtocol.SSH_WS, V2RayProtocol.SSH_DIRECT, V2RayProtocol.SSH_SLOWDNS -> {
                 val userCreds = "${urlEncode(server.sshUsername)}:${urlEncode(server.uuidOrPassword)}"
                 val params = buildList {
                     val modeTag = when (server.protocol) {
                         V2RayProtocol.SSH_PROXY -> "proxy"
                         V2RayProtocol.SSH_WS -> if (server.security == SecurityType.TLS) "wss" else "ws"
+                        V2RayProtocol.SSH_SLOWDNS -> "slowdns"
                         else -> "direct"
                     }
                     add("mode=$modeTag")
@@ -354,6 +362,9 @@ object V2RayUriParser {
                     if (server.sni.isNotBlank()) add("sni=${urlEncode(server.sni)}")
                     if (server.host.isNotBlank()) add("host=${urlEncode(server.host)}")
                     if (server.customPayload.isNotBlank()) add("payload=${urlEncode(server.customPayload)}")
+                    if (server.dnsServer.isNotBlank()) add("dns=${urlEncode(server.dnsServer)}")
+                    if (server.dnsttNameserver.isNotBlank()) add("ns=${urlEncode(server.dnsttNameserver)}")
+                    if (server.dnsttPublicKey.isNotBlank()) add("pubkey=${urlEncode(server.dnsttPublicKey)}")
                 }.joinToString("&")
                 "ssh://$userCreds@${formatHost(server.address)}:${server.port}?$params#${urlEncode(server.name)}"
             }

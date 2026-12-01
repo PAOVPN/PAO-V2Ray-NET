@@ -53,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,6 +69,7 @@ import com.example.model.SecurityType
 import com.example.model.ServerProfile
 import com.example.model.TransportType
 import com.example.model.V2RayProtocol
+import com.example.ui.theme.AmberPulse
 import com.example.ui.theme.BgDeepCarbon
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CrimsonRed
@@ -81,7 +81,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppToolsSheet(
     initialTab: Int = 0,
@@ -107,7 +107,10 @@ fun AppToolsSheet(
         allowInsecure: Boolean,
         sshUsername: String,
         remoteProxy: String,
-        customPayload: String
+        customPayload: String,
+        dnsServer: String,
+        dnsttNameserver: String,
+        dnsttPublicKey: String
     ) -> Unit,
     onExportLockedConfig: (ServerProfile, String, LockOptions) -> String,
     onLockInPlace: (ServerProfile, LockOptions) -> Unit,
@@ -150,7 +153,6 @@ fun AppToolsSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddOrImportServerContent(
     initialSegment: Int,
@@ -173,19 +175,22 @@ private fun AddOrImportServerContent(
         allowInsecure: Boolean,
         sshUsername: String,
         remoteProxy: String,
-        customPayload: String
+        customPayload: String,
+        dnsServer: String,
+        dnsttNameserver: String,
+        dnsttPublicKey: String
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedSegment by remember(initialSegment) { mutableIntStateOf(initialSegment) }
+    var selectedTab by remember(initialSegment) { mutableIntStateOf(initialSegment) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(bottom = 16.dp)
+            .padding(bottom = 18.dp)
     ) {
-        // 1. Header
+        // Header
         Text(
             text = "Add / Import Server",
             style = MaterialTheme.typography.titleLarge,
@@ -193,36 +198,42 @@ private fun AddOrImportServerContent(
             color = TextPrimary,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. Single 2-Button Equal-Width Segmented Switcher
+        // Clean 2-Tab Top Switcher: Link / File (Cyan/Blue) & SSH Tunnel (Amber/Gold)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(BgDeepCarbon)
-                .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            listOf("Link / File (V2Ray)", "SSH Tunnel").forEachIndexed { idx, label ->
-                val isSelected = selectedSegment == idx
+            listOf(
+                Triple(0, "Link / File", CyanAccent),
+                Triple(1, "SSH Tunnel", AmberPulse)
+            ).forEach { (idx, label, activeColor) ->
+                val isSelected = selectedTab == idx
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) NeonGreen else Color.Transparent)
-                        .clickable { selectedSegment = idx }
-                        .testTag(if (idx == 0) "segment_v2ray_link" else "segment_ssh_tunnel"),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isSelected) activeColor.copy(alpha = 0.14f) else SurfaceElevated
+                        )
+                        .border(
+                            width = if (isSelected) 1.6.dp else 1.dp,
+                            color = if (isSelected) activeColor else BorderSubtle,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable { selectedTab = idx }
+                        .testTag(if (idx == 0) "segment_link_file" else "segment_ssh_tunnel"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) BgDeepCarbon else TextSecondary,
+                        color = if (isSelected) activeColor else TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp)
@@ -231,64 +242,40 @@ private fun AddOrImportServerContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
+                .heightIn(max = 530.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (selectedSegment == 0) {
-                V2RayLinkAndManualSection(
+            if (selectedTab == 0) {
+                LinkOrFileTabContent(
                     onImportConfigs = onImportConfigs,
-                    onAddManualServer = onAddManualServer,
                     onDismiss = onDismiss
                 )
             } else {
-                SshTunnelFormSection(
+                SshTunnelTabContent(
                     onAddManualServer = onAddManualServer,
                     onDismiss = onDismiss
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun V2RayLinkAndManualSection(
+private fun LinkOrFileTabContent(
     onImportConfigs: (rawInput: String, passphrase: String) -> Unit,
-    onAddManualServer: (
-        name: String,
-        countryCode: String,
-        protocol: V2RayProtocol,
-        address: String,
-        port: Int,
-        uuidOrPassword: String,
-        ssMethod: String,
-        security: SecurityType,
-        transport: TransportType,
-        hostHeader: String,
-        sni: String,
-        path: String,
-        serviceName: String,
-        headerType: String,
-        allowInsecure: Boolean,
-        sshUsername: String,
-        remoteProxy: String,
-        customPayload: String
-    ) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
     var uriText by remember { mutableStateOf("") }
-    var unlockPass by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
 
     val openConfigFileLauncher = rememberLauncherForActivityResult(
@@ -300,7 +287,7 @@ private fun V2RayLinkAndManualSection(
                     stream.bufferedReader(Charsets.UTF_8).readText()
                 }.orEmpty()
                 if (content.isNotBlank()) {
-                    onImportConfigs(content, unlockPass)
+                    onImportConfigs(content, "")
                     onDismiss()
                 } else {
                     importError = "Selected file is empty."
@@ -311,118 +298,6 @@ private fun V2RayLinkAndManualSection(
         }
     }
 
-    // Paste Link or Import File Card
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(SurfaceElevated, RoundedCornerShape(14.dp))
-            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = "Paste V2Ray Link or Import File",
-            style = MaterialTheme.typography.labelLarge,
-            color = CyanAccent
-        )
-
-        OutlinedButton(
-            onClick = { openConfigFileLauncher.launch(arrayOf("*/*")) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("v2ray_choose_file_button")
-        ) {
-            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Choose .pao / Config File", color = CyanAccent)
-        }
-
-        OutlinedTextField(
-            value = uriText,
-            onValueChange = {
-                uriText = it
-                importError = null
-            },
-            label = { Text("V2Ray Link (vless://, vmess://, ss://, paovpn://)") },
-            placeholder = { Text("Paste vless://, vmess://, ss:// or paovpn://v1:...") },
-            minLines = 3,
-            maxLines = 5,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("import_uri_input")
-        )
-
-        OutlinedTextField(
-            value = unlockPass,
-            onValueChange = { unlockPass = it },
-            label = { Text("AES Passphrase (Optional)") },
-            placeholder = { Text("Blank = default app key") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        importError?.let { msg ->
-            Text(text = msg, style = MaterialTheme.typography.bodySmall, color = CrimsonRed)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    clipboard.getText()?.text?.let {
-                        uriText = it
-                        importError = null
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("paste_clipboard_button")
-            ) {
-                Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Paste")
-            }
-            Button(
-                onClick = {
-                    if (uriText.isBlank()) {
-                        importError = "Paste a V2Ray link or choose a file first."
-                    } else {
-                        onImportConfigs(uriText, unlockPass)
-                        onDismiss()
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = NeonGreen,
-                    contentColor = BgDeepCarbon
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("confirm_import_button")
-            ) {
-                Text("Import Link", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-
-    // Manual V2Ray Entry Card
-    var name by remember { mutableStateOf("") }
-    var country by remember { mutableStateOf("SG") }
-    var protocol by remember { mutableStateOf(V2RayProtocol.VLESS) }
-    var address by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("80") }
-    var v2rayCredential by remember { mutableStateOf("") }
-    var ssMethod by remember { mutableStateOf("aes-256-gcm") }
-    var security by remember { mutableStateOf(SecurityType.NONE) }
-    var transport by remember { mutableStateOf(TransportType.WS) }
-    var v2rayPath by remember { mutableStateOf("/") }
-    var v2raySni by remember { mutableStateOf("") }
-    var manualError by remember { mutableStateOf<String?>(null) }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -432,193 +307,111 @@ private fun V2RayLinkAndManualSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Manual V2Ray Configuration",
-            style = MaterialTheme.typography.labelLarge,
-            color = CyanAccent
+            text = "Paste a vless://, vmess://, ss://, or locked paolock:// link, or import a .pao / .vip config file.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextSecondary
         )
-
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(V2RayProtocol.VLESS, V2RayProtocol.VMESS, V2RayProtocol.SHADOWSOCKS).forEach { proto ->
-                FilterChip(
-                    selected = protocol == proto,
-                    onClick = { protocol = proto },
-                    label = { Text(proto.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = NeonGreen.copy(alpha = 0.22f),
-                        selectedLabelColor = NeonGreen
-                    ),
-                    modifier = Modifier.testTag("mode_chip_${proto.name.lowercase()}")
-                )
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Server Name (Optional)") },
-                placeholder = { Text("SG V2Ray") },
-                singleLine = true,
-                modifier = Modifier.weight(2.2f)
-            )
-            OutlinedTextField(
-                value = country,
-                onValueChange = { country = it.uppercase().take(2) },
-                label = { Text("Flag") },
-                placeholder = { Text("SG") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = address,
-                onValueChange = {
-                    address = it
-                    manualError = null
-                },
-                label = { Text("Host / IP") },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(2.2f)
-                    .testTag("manual_address_input")
-            )
-            OutlinedTextField(
-                value = port,
-                onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                label = { Text("Port") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("manual_port_input")
-            )
-        }
 
         OutlinedTextField(
-            value = v2rayCredential,
+            value = uriText,
             onValueChange = {
-                v2rayCredential = it
-                manualError = null
+                uriText = it
+                importError = null
             },
-            label = {
-                Text(if (protocol == V2RayProtocol.SHADOWSOCKS) "Password" else "UUID")
+            label = { Text("Config URI Link") },
+            placeholder = { Text("vless:// | vmess:// | ss:// | paolock://") },
+            trailingIcon = {
+                IconButton(
+                    onClick = {
+                        clipboard.getText()?.text?.let {
+                            uriText = it
+                            importError = null
+                        }
+                    },
+                    modifier = Modifier.testTag("paste_clipboard_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = "Paste link from clipboard",
+                        tint = CyanAccent
+                    )
+                }
             },
-            singleLine = true,
+            minLines = 4,
+            maxLines = 6,
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("manual_uuid_input")
+                .testTag("import_uri_input")
         )
 
-        if (protocol == V2RayProtocol.SHADOWSOCKS) {
-            OutlinedTextField(
-                value = ssMethod,
-                onValueChange = { ssMethod = it },
-                label = { Text("Cipher Method") },
-                placeholder = { Text("aes-256-gcm") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+        OutlinedButton(
+            onClick = { openConfigFileLauncher.launch(arrayOf("*/*")) },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("import_config_file_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = CyanAccent,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Import Config File (.pao / .vip / .txt)",
+                color = CyanAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(TransportType.WS, TransportType.TCP, TransportType.GRPC).forEach { tr ->
-                FilterChip(
-                    selected = transport == tr,
-                    onClick = { transport = tr },
-                    label = { Text(tr.label) }
-                )
-            }
-            FilterChip(
-                selected = security == SecurityType.TLS,
-                onClick = {
-                    security = if (security == SecurityType.TLS) SecurityType.NONE else SecurityType.TLS
-                },
-                label = { Text("TLS") }
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = v2rayPath,
-                onValueChange = { v2rayPath = it },
-                label = { Text(if (transport == TransportType.GRPC) "Service Name" else "Path") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = v2raySni,
-                onValueChange = { v2raySni = it },
-                label = { Text("SNI") },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("manual_sni_input")
-            )
-        }
-
-        manualError?.let { msg ->
+        importError?.let { msg ->
             Text(text = msg, style = MaterialTheme.typography.bodySmall, color = CrimsonRed)
         }
+    }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedButton(
+            onClick = onDismiss,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("cancel_import_button")
         ) {
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text("Cancel", color = TextSecondary)
-            }
-            Button(
-                onClick = {
-                    if (address.isBlank() || v2rayCredential.isBlank()) {
-                        manualError = "Host / IP and ${if (protocol == V2RayProtocol.SHADOWSOCKS) "Password" else "UUID"} are required."
-                        return@Button
-                    }
-                    val isGrpc = transport == TransportType.GRPC
-                    onAddManualServer(
-                        name,
-                        country,
-                        protocol,
-                        address,
-                        port.toIntOrNull() ?: 80,
-                        v2rayCredential,
-                        ssMethod,
-                        security,
-                        transport,
-                        v2raySni,
-                        v2raySni,
-                        if (isGrpc) "/" else v2rayPath.ifBlank { "/" },
-                        if (isGrpc) v2rayPath.removePrefix("/") else "",
-                        "none",
-                        true,
-                        "",
-                        "",
-                        ""
-                    )
+            Text("Cancel", color = TextSecondary)
+        }
+        Button(
+            onClick = {
+                if (uriText.isBlank()) {
+                    importError = "Paste a config link or choose a config file first."
+                } else {
+                    onImportConfigs(uriText, "")
                     onDismiss()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = NeonGreen,
-                    contentColor = BgDeepCarbon
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("save_manual_server_button")
-            ) {
-                Text("Save V2Ray", fontWeight = FontWeight.Bold)
-            }
+                }
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = CyanAccent,
+                contentColor = BgDeepCarbon
+            ),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("confirm_import_button")
+        ) {
+            Text("Import", fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SshTunnelFormSection(
+private fun SshTunnelTabContent(
     onAddManualServer: (
         name: String,
         countryCode: String,
@@ -637,18 +430,33 @@ private fun SshTunnelFormSection(
         allowInsecure: Boolean,
         sshUsername: String,
         remoteProxy: String,
-        customPayload: String
+        customPayload: String,
+        dnsServer: String,
+        dnsttNameserver: String,
+        dnsttPublicKey: String
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    // 0 = Direct / Payload, 1 = SlowDNS (DNSTT)
+    var connectionMode by remember { mutableIntStateOf(0) }
+
+    // Common fields
     var serverName by remember { mutableStateOf("") }
     var hostOrIp by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("22") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+
+    // Direct / Payload fields
     var httpProxy by remember { mutableStateOf("") }
     var payload by remember { mutableStateOf("") }
+
+    // SlowDNS (DNSTT) fields
+    var dnsServer by remember { mutableStateOf("1.1.1.1") }
+    var nameserver by remember { mutableStateOf("") }
+    var publicKey by remember { mutableStateOf("") }
+
     var validationError by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -659,7 +467,52 @@ private fun SshTunnelFormSection(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Server Name (Optional)
+        // Connection Mode Switcher: Direct / Payload | SlowDNS (DNSTT)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgDeepCarbon)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("Direct / Payload", "SlowDNS (DNSTT)").forEachIndexed { idx, modeLabel ->
+                val isSelected = connectionMode == idx
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(
+                            if (isSelected) AmberPulse.copy(alpha = 0.18f) else SurfaceDark
+                        )
+                        .border(
+                            width = if (isSelected) 1.2.dp else 0.dp,
+                            color = if (isSelected) AmberPulse else SurfaceDark,
+                            shape = RoundedCornerShape(9.dp)
+                        )
+                        .clickable {
+                            connectionMode = idx
+                            validationError = null
+                        }
+                        .testTag(if (idx == 0) "ssh_mode_direct_payload" else "ssh_mode_slowdns"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = modeLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) AmberPulse else TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                }
+            }
+        }
+
+        // Server Name (Optional)
         OutlinedTextField(
             value = serverName,
             onValueChange = { serverName = it },
@@ -671,7 +524,7 @@ private fun SshTunnelFormSection(
                 .testTag("ssh_server_name_input")
         )
 
-        // 2. Host / IP (wide) + Port (default 22)
+        // Side-by-side: Host / IP (wider) & Port (1-65535, default 22)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = hostOrIp,
@@ -683,27 +536,34 @@ private fun SshTunnelFormSection(
                 placeholder = { Text("ssh.example.com") },
                 singleLine = true,
                 modifier = Modifier
-                    .weight(2.2f)
+                    .weight(2.1f)
                     .testTag("manual_address_input")
             )
             OutlinedTextField(
                 value = port,
-                onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                label = { Text("Port") },
+                onValueChange = { raw ->
+                    val digits = raw.filter(Char::isDigit).take(5)
+                    val num = digits.toIntOrNull()
+                    if (digits.isEmpty() || (num != null && num <= 65535)) {
+                        port = digits
+                    }
+                    validationError = null
+                },
+                label = { Text("Port (1-65535)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.1f)
                     .testTag("manual_port_input")
             )
         }
 
-        // 3. Quick Port Buttons: 22, 443, 80, 8880, 8080, 2052
+        // Quick Port Chips: 22, 80, 443, 2052, 2086, 8080, 8880
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("22", "443", "80", "8880", "8080", "2052").forEach { quickPort ->
+            listOf("22", "80", "443", "2052", "2086", "8080", "8880").forEach { quickPort ->
                 val isSelected = port == quickPort
                 FilterChip(
                     selected = isSelected,
@@ -716,15 +576,15 @@ private fun SshTunnelFormSection(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = NeonGreen.copy(alpha = 0.22f),
-                        selectedLabelColor = NeonGreen
+                        selectedContainerColor = AmberPulse.copy(alpha = 0.22f),
+                        selectedLabelColor = AmberPulse
                     ),
                     modifier = Modifier.testTag("quick_port_$quickPort")
                 )
             }
         }
 
-        // 4. Username
+        // Username
         OutlinedTextField(
             value = username,
             onValueChange = {
@@ -738,7 +598,7 @@ private fun SshTunnelFormSection(
                 .testTag("manual_ssh_username_input")
         )
 
-        // 5. Password with eye Show/Hide toggle
+        // Password with eye show/hide icon
         OutlinedTextField(
             value = password,
             onValueChange = {
@@ -769,65 +629,115 @@ private fun SshTunnelFormSection(
                 .testTag("manual_uuid_input")
         )
 
-        // 6. HTTP Proxy (Optional • IP:Port)
-        OutlinedTextField(
-            value = httpProxy,
-            onValueChange = { httpProxy = it },
-            label = { Text("HTTP Proxy (Optional · IP:Port)") },
-            placeholder = { Text("e.g. 127.0.0.1:8080") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("manual_remote_proxy_input")
-        )
+        if (connectionMode == 0) {
+            // Conditional Mode 1: Direct / Payload
+            OutlinedTextField(
+                value = httpProxy,
+                onValueChange = { httpProxy = it },
+                label = { Text("HTTP Proxy (Optional - IP:Port)") },
+                placeholder = { Text("e.g. 127.0.0.1:8080") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("manual_remote_proxy_input")
+            )
 
-        // 7. Payload (Custom HTTP Header)
-        OutlinedTextField(
-            value = payload,
-            onValueChange = { payload = it },
-            label = { Text("Payload (Custom HTTP Header)") },
-            placeholder = {
-                Text("GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]")
-            },
-            minLines = 5,
-            maxLines = 8,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("manual_custom_payload_input")
-        )
+            OutlinedTextField(
+                value = payload,
+                onValueChange = { payload = it },
+                label = { Text("Payload (Custom HTTP Header)") },
+                placeholder = {
+                    Text("GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]")
+                },
+                minLines = 4,
+                maxLines = 7,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("manual_custom_payload_input")
+            )
 
-        // 8. Payload Tag Buttons: [host_port], [crlf], [split], [WS Sample]
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf("[host_port]", "[crlf]", "[split]", "[WS Sample]").forEach { tag ->
-                OutlinedButton(
-                    onClick = {
-                        if (tag == "[WS Sample]") {
-                            val wsSample = PayloadEngine.defaultPayloadForMode(
-                                isWebSocket = true,
-                                isProxy = false
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("[host_port]", "[crlf]", "[split]", "[WS Sample]").forEach { tag ->
+                    OutlinedButton(
+                        onClick = {
+                            if (tag == "[WS Sample]") {
+                                val wsSample = PayloadEngine.defaultPayloadForMode(
+                                    isWebSocket = true,
+                                    isProxy = false
+                                )
+                                payload = if (payload.isBlank()) wsSample else "$payload[crlf]$wsSample"
+                            } else {
+                                payload += tag
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag(
+                                "payload_tag_${
+                                    tag.replace("[", "")
+                                        .replace("]", "")
+                                        .replace(" ", "_")
+                                        .lowercase()
+                                }"
                             )
-                            payload = if (payload.isBlank()) wsSample else "$payload[crlf]$wsSample"
-                        } else {
-                            payload += tag
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag("payload_tag_${tag.replace("[", "").replace("]", "").replace(" ", "_").lowercase()}")
-                ) {
-                    Text(
-                        text = tag,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CyanAccent,
-                        fontWeight = FontWeight.Medium
-                    )
+                    ) {
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmberPulse,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
+        } else {
+            // Conditional Mode 2: SlowDNS (DNSTT)
+            OutlinedTextField(
+                value = dnsServer,
+                onValueChange = {
+                    dnsServer = it
+                    validationError = null
+                },
+                label = { Text("DNS Server (e.g., 1.1.1.1 or 8.8.8.8)") },
+                placeholder = { Text("1.1.1.1") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("slowdns_dns_server_input")
+            )
+
+            OutlinedTextField(
+                value = nameserver,
+                onValueChange = {
+                    nameserver = it
+                    validationError = null
+                },
+                label = { Text("Nameserver (NS Domain)") },
+                placeholder = { Text("ns1.example.com") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("slowdns_nameserver_input")
+            )
+
+            OutlinedTextField(
+                value = publicKey,
+                onValueChange = {
+                    publicKey = it
+                    validationError = null
+                },
+                label = { Text("Public Key") },
+                placeholder = { Text("DNSTT 64-char hex public key") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("slowdns_public_key_input")
+            )
         }
 
         validationError?.let { msg ->
@@ -835,7 +745,7 @@ private fun SshTunnelFormSection(
         }
     }
 
-    // 9. Bottom-right Cancel & Save SSH buttons
+    // Bottom-right Cancel & Save SSH (Amber/Gold)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
@@ -854,48 +764,88 @@ private fun SshTunnelFormSection(
             onClick = {
                 val trimmedHost = hostOrIp.trim()
                 val trimmedUser = username.trim()
+                val parsedPort = port.toIntOrNull()
                 if (trimmedHost.isBlank() || trimmedUser.isBlank() || password.isBlank()) {
                     validationError = "Host / IP, Username, and Password are required."
                     return@Button
                 }
-                val parsedPort = port.toIntOrNull() ?: 22
-                val trimmedProxy = httpProxy.trim()
-                val trimmedPayload = payload.trim()
-
-                val inferredProtocol = when {
-                    trimmedProxy.isNotBlank() -> V2RayProtocol.SSH_PROXY
-                    trimmedPayload.contains("websocket", ignoreCase = true) ||
-                        trimmedPayload.contains("upgrade", ignoreCase = true) -> V2RayProtocol.SSH_WS
-                    else -> V2RayProtocol.SSH_DIRECT
+                if (parsedPort == null || parsedPort !in 1..65535) {
+                    validationError = "Port must be between 1 and 65535."
+                    return@Button
                 }
-                val isTlsPort = parsedPort in setOf(443, 8443, 2053, 2083, 2087, 2096)
-                val inferredSecurity = if (isTlsPort) SecurityType.TLS else SecurityType.NONE
-                val inferredTransport = if (inferredProtocol == V2RayProtocol.SSH_WS) TransportType.WS else TransportType.TCP
 
-                onAddManualServer(
-                    serverName.trim(),
-                    "SG",
-                    inferredProtocol,
-                    trimmedHost,
-                    parsedPort,
-                    password,
-                    "aes-256-gcm",
-                    inferredSecurity,
-                    inferredTransport,
-                    "",
-                    "",
-                    "/",
-                    "",
-                    "none",
-                    true,
-                    trimmedUser,
-                    trimmedProxy,
-                    trimmedPayload
-                )
+                if (connectionMode == 1) {
+                    val trimmedDns = dnsServer.trim().ifBlank { "1.1.1.1" }
+                    val trimmedNs = nameserver.trim()
+                    val trimmedPubKey = publicKey.trim()
+                    if (trimmedNs.isBlank() || trimmedPubKey.isBlank()) {
+                        validationError = "Nameserver (NS Domain) and Public Key are required for SlowDNS."
+                        return@Button
+                    }
+                    onAddManualServer(
+                        serverName.trim(),
+                        "SG",
+                        V2RayProtocol.SSH_SLOWDNS,
+                        trimmedHost,
+                        parsedPort,
+                        password,
+                        "aes-256-gcm",
+                        SecurityType.NONE,
+                        TransportType.TCP,
+                        "",
+                        "",
+                        "/",
+                        "",
+                        "none",
+                        true,
+                        trimmedUser,
+                        "",
+                        "",
+                        trimmedDns,
+                        trimmedNs,
+                        trimmedPubKey
+                    )
+                } else {
+                    val trimmedProxy = httpProxy.trim()
+                    val trimmedPayload = payload.trim()
+                    val inferredProtocol = when {
+                        trimmedProxy.isNotBlank() -> V2RayProtocol.SSH_PROXY
+                        trimmedPayload.contains("websocket", ignoreCase = true) ||
+                            trimmedPayload.contains("upgrade", ignoreCase = true) -> V2RayProtocol.SSH_WS
+                        else -> V2RayProtocol.SSH_DIRECT
+                    }
+                    val isTlsPort = parsedPort in setOf(443, 8443, 2053, 2083, 2087, 2096)
+                    val inferredSecurity = if (isTlsPort) SecurityType.TLS else SecurityType.NONE
+                    val inferredTransport = if (inferredProtocol == V2RayProtocol.SSH_WS) TransportType.WS else TransportType.TCP
+
+                    onAddManualServer(
+                        serverName.trim(),
+                        "SG",
+                        inferredProtocol,
+                        trimmedHost,
+                        parsedPort,
+                        password,
+                        "aes-256-gcm",
+                        inferredSecurity,
+                        inferredTransport,
+                        "",
+                        "",
+                        "/",
+                        "",
+                        "none",
+                        true,
+                        trimmedUser,
+                        trimmedProxy,
+                        trimmedPayload,
+                        "",
+                        "",
+                        ""
+                    )
+                }
                 onDismiss()
             },
             colors = ButtonDefaults.buttonColors(
-                containerColor = NeonGreen,
+                containerColor = AmberPulse,
                 contentColor = BgDeepCarbon
             ),
             shape = RoundedCornerShape(10.dp),

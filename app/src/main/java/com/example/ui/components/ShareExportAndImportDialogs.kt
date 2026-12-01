@@ -317,14 +317,14 @@ fun ImportConfigOrFileDialog(
                 ) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Choose .pao File from Storage", color = CyanAccent)
+                    Text("Import Config File (.pao / .vip / .txt)", color = CyanAccent)
                 }
 
                 OutlinedTextField(
                     value = rawInput,
                     onValueChange = { rawInput = it },
-                    label = { Text("Paste Link or paovpn://") },
-                    placeholder = { Text("vless:// | vmess:// | ss:// | ssh:// | paovpn://v1:...") },
+                    label = { Text("Paste Link or paolock://") },
+                    placeholder = { Text("vless:// | vmess:// | ss:// | paolock:// | paovpn://v1:...") },
                     minLines = 3,
                     maxLines = 5,
                     modifier = Modifier

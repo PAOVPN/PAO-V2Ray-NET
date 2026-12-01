@@ -15,9 +15,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.core.DnsttController
 import com.example.core.PayloadEngine
 import com.example.core.SecurityGuard
 import com.example.core.SshTunnelEngine
+import com.example.core.Tun2SocksBridge
 import com.example.core.XrayConfigBuilder
 import com.example.core.XrayCoreController
 import com.example.model.LogLevel
@@ -59,6 +61,8 @@ class PaoVpnService : VpnService() {
     private var statsJob: Job? = null
     private var nativeCoreInstance: Any? = null
     private var sshEngine: SshTunnelEngine? = null
+    private var dnsttController: DnsttController? = null
+    private var tun2SocksBridge: Tun2SocksBridge? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -104,8 +108,12 @@ class PaoVpnService : VpnService() {
     private fun connectTunnel(server: ServerProfile) {
         tunnelJob?.cancel()
         statsJob?.cancel()
+        runCatching { tun2SocksBridge?.stop() }
+        tun2SocksBridge = null
         runCatching { sshEngine?.stop() }
         sshEngine = null
+        runCatching { dnsttController?.stop() }
+        dnsttController = null
 
         tunnelJob = serviceScope.launch {
             VpnStateHolder.setState(VpnState.CONNECTING)
@@ -132,10 +140,21 @@ class PaoVpnService : VpnService() {
                 }
                 tunnelFd = establishedFd
 
+                val bridge = Tun2SocksBridge()
+                val bridged = bridge.start(
+                    context = this@PaoVpnService,
+                    tunFd = establishedFd,
+                    socksPort = settings.localSocksPort,
+                    udpgwPort = settings.udpgwPort
+                )
+                if (bridged) {
+                    tun2SocksBridge = bridge
+                }
+
                 VpnStateHolder.setState(VpnState.CONNECTED)
                 updateNotification("Connected • Encrypted Tunnel")
                 VpnStateHolder.appendLog(LogLevel.SUCCESS, "Connected", null)
-                startPacketAndStatsLoops(establishedFd, sshConnectedRtt)
+                startPacketAndStatsLoops(establishedFd, sshConnectedRtt, drainTun = !bridged)
                 return@launch
             }
 
@@ -189,6 +208,17 @@ class PaoVpnService : VpnService() {
             }
             tunnelFd = establishedFd
 
+            val bridge = Tun2SocksBridge()
+            val bridged = bridge.start(
+                context = this@PaoVpnService,
+                tunFd = establishedFd,
+                socksPort = settings.localSocksPort,
+                udpgwPort = settings.udpgwPort
+            )
+            if (bridged) {
+                tun2SocksBridge = bridge
+            }
+
             VpnStateHolder.setState(VpnState.CONNECTED)
             updateNotification("Connected • Encrypted Tunnel")
             VpnStateHolder.appendLog(
@@ -197,7 +227,7 @@ class PaoVpnService : VpnService() {
                 null
             )
 
-            startPacketAndStatsLoops(establishedFd, probe.rttMs)
+            startPacketAndStatsLoops(establishedFd, probe.rttMs, drainTun = !bridged)
         }
     }
 
@@ -206,6 +236,38 @@ class PaoVpnService : VpnService() {
         settings: com.example.model.AppSettings
     ): Long {
         val startNanos = System.nanoTime()
+
+        if (server.protocol == V2RayProtocol.SSH_SLOWDNS) {
+            val dnstt = DnsttController()
+            val localDnsForwardPort = dnstt.start(
+                context = this,
+                dnsServer = server.dnsServer.ifBlank { "1.1.1.1" },
+                nameserver = server.dnsttNameserver,
+                publicKey = server.dnsttPublicKey
+            )
+            dnsttController = dnstt
+
+            val dnsttSocket = Socket()
+            protect(dnsttSocket)
+            dnsttSocket.soTimeout = 15_000
+            dnsttSocket.connect(InetSocketAddress("127.0.0.1", localDnsForwardPort), 8_000)
+
+            val engine = SshTunnelEngine(
+                socket = dnsttSocket,
+                inputStream = dnsttSocket.getInputStream(),
+                outputStream = dnsttSocket.getOutputStream(),
+                username = server.sshUsername,
+                password = server.uuidOrPassword,
+                localSocksPort = settings.localSocksPort,
+                localHttpPort = settings.localHttpPort,
+                udpgwPort = settings.udpgwPort
+            )
+            engine.connectAndStartListeners()
+            sshEngine = engine
+            dnsttSocket.soTimeout = 0
+            return ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(1L)
+        }
+
         val connectHost: String
         val connectPort: Int
         when (server.protocol) {
@@ -333,31 +395,37 @@ class PaoVpnService : VpnService() {
         }.getOrNull()
     }
 
-    private fun startPacketAndStatsLoops(pfd: ParcelFileDescriptor, latencyMs: Long) {
+    private fun startPacketAndStatsLoops(
+        pfd: ParcelFileDescriptor,
+        latencyMs: Long,
+        drainTun: Boolean = true
+    ) {
         val uid = Process.myUid()
         val baselineRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
         val baselineTx = TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
         var tunTxTotal = 0L
         val startTimeMs = System.currentTimeMillis()
 
-        // Read outgoing IP packets from TUN so the descriptor drains cleanly
-        serviceScope.launch {
-            val input = FileInputStream(pfd.fileDescriptor)
-            val buffer = ByteBuffer.allocate(32767)
-            try {
-                while (isActive && VpnStateHolder.vpnState.value == VpnState.CONNECTED) {
-                    val readBytes = input.read(buffer.array())
-                    if (readBytes > 0) {
-                        tunTxTotal += readBytes
-                        buffer.clear()
-                    } else if (readBytes < 0) {
-                        break
-                    } else {
-                        delay(20)
+        // Read outgoing IP packets from TUN only when native tun2socks isn't already reading the fd
+        if (drainTun) {
+            serviceScope.launch {
+                val input = FileInputStream(pfd.fileDescriptor)
+                val buffer = ByteBuffer.allocate(32767)
+                try {
+                    while (isActive && VpnStateHolder.vpnState.value == VpnState.CONNECTED) {
+                        val readBytes = input.read(buffer.array())
+                        if (readBytes > 0) {
+                            tunTxTotal += readBytes
+                            buffer.clear()
+                        } else if (readBytes < 0) {
+                            break
+                        } else {
+                            delay(20)
+                        }
                     }
+                } catch (_: Exception) {
+                    // Tunnel closed
                 }
-            } catch (_: Exception) {
-                // Tunnel closed
             }
         }
 
@@ -420,8 +488,14 @@ class PaoVpnService : VpnService() {
         tunnelJob?.cancel()
         statsJob?.cancel()
 
+        runCatching { tun2SocksBridge?.stop() }
+        tun2SocksBridge = null
+
         runCatching { sshEngine?.stop() }
         sshEngine = null
+
+        runCatching { dnsttController?.stop() }
+        dnsttController = null
 
         runCatching {
             nativeCoreInstance?.let { point ->

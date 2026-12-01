@@ -8,10 +8,11 @@ enum class V2RayProtocol(val label: String) {
     SHADOWSOCKS("Shadowsocks"),
     SSH_PROXY("SSH + Proxy"),
     SSH_WS("SSH + WS/WSS"),
-    SSH_DIRECT("Direct SSH");
+    SSH_DIRECT("Direct SSH"),
+    SSH_SLOWDNS("SlowDNS (DNSTT)");
 
     val isSshMode: Boolean
-        get() = this == SSH_PROXY || this == SSH_WS || this == SSH_DIRECT
+        get() = this == SSH_PROXY || this == SSH_WS || this == SSH_DIRECT || this == SSH_SLOWDNS
 }
 
 enum class TransportType(val wireValue: String, val label: String) {
@@ -70,6 +71,9 @@ data class ServerProfile(
     val remoteProxyHost: String = "",
     val remoteProxyPort: Int = 8080,
     val customPayload: String = "",
+    val dnsServer: String = "",
+    val dnsttNameserver: String = "",
+    val dnsttPublicKey: String = "",
     val isLocked: Boolean = false,
     val lockOptions: LockOptions = LockOptions(),
     val sourceTag: String = "Manual",
